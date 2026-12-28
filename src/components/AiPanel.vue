@@ -29,7 +29,7 @@ import type { Development } from '../development'
 import type { Task } from '../model'
 
 const props = defineProps<{ session: Session; dev: Development; tasks: Task[] }>()
-defineEmits<{ record: [text: string]; note: [text: string] }>()
+defineEmits<{ release: [text: string]; record: [text: string]; note: [text: string] }>()
 const icons = { chat: MessageCircle, build: Terminal, commits: GitCommitHorizontal, daily: FileText }
 const config = ref<{ enabled: boolean; model: string; origin: string }>()
 const configError = ref('')
@@ -183,9 +183,11 @@ function edit() {
 }
 function follow() {
   const last = '上一轮问题\n' + d.value.question + '\n\n上一轮回答\n' + result.value
+  const releaseId = d.value.releaseId
   const origin = d.value.incident
   select('chat')
   d.value.incident = origin
+  d.value.releaseId = releaseId
   setContext(last, '仅引用上一轮问答，不重复附带原始资料。')
 }
 async function copy() {
@@ -238,11 +240,14 @@ async function copy() {
           <button :disabled="!result.trim()" @click="$emit('note', result)">
             <NotebookPen />追加到随手记
           </button>
+          <button v-if="d.releaseId" :disabled="!result.trim()" @click="$emit('release', result)">
+            <Pencil />写入发布说明
+          </button>
           <button v-if="d.incident" :disabled="!result.trim()" @click="$emit('record', result)">
             <Pencil />写入排查草稿
           </button>
         </div>
-        <small>请核实 AI 回答。追加随手记或确认保存排查记录后，内容会写入工作台。</small>
+        <small>请核实 AI 回答。追加随手记或确认保存排查记录、发布说明后，内容会写入工作台。</small>
       </template>
       <template v-else-if="d.review">
         <header>

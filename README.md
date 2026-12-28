@@ -1,10 +1,10 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.7.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.8.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、环境管理、API 调试、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 服务端版 | 个人登录、MySQL、开发中心、发布管理、环境管理、API 调试、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，支持个人知识库和本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
@@ -79,6 +79,18 @@ docker compose -f compose.server.yaml up -d --build --wait
 耗时只统计健康接口。单次连接和读取超时分别为 2 秒、3 秒，响应体上限 64 KiB。非 2xx 显示检查失败，HTTP 200 但未识别健康状态时标为未知。版本和提交号分别优先使用本次检测到的信息，缺失时显示手填值并标注。编辑配置会清空旧检查结果。
 
 「版本对比」默认比较 TEST 与 PROD，可改为其他两列。按服务名对齐，分别比较版本号和 Git 提交号。短号仅匹配前缀、字段缺失和环境未登记会单独标注。「仅看差异」只保留有明确版本或提交差异的行。升级前请备份 MySQL，首次启动服务端时 Flyway 自动创建环境表。
+
+## 发布管理（服务端版）
+
+「发布管理」用于个人计划、核对与记录。计划时间按浏览器所在时区填写，只用于展示。所有状态变更都需要人工确认，不会定时部署、触发构建、修改 Git 仓库或执行回滚。
+
+1. 在「开发中心」登记要发布的项目。点击「发布管理 → 新建计划」，选择 DEV、TEST、UAT 或 PROD。每个计划最多 8 个项目，各自填写当前版本、目标版本及可选的 Jenkins 构建号。版本可用常见分支名（如 release/v2）、标签或提交 SHA。建议使用不可变的提交 SHA。
+2. 点击「核对版本与构建」。GitLab 使用已有数字项目 ID 和只读凭证，直接比较当前版本与目标版本，展示提交标题和新增、删除、修改或重命名的文件名。每类最多 25 条，超限或上游超时时会提示不完整。Jenkins 读取指定任务及构建号的状态，无须该构建位于最近 20 条内。核对只读取数据，不自动勾选检查项，也不证明构建产物对应目标提交，请人工核实。
+3. 填写回滚条件、步骤和验证方式，逐项完成发布前检查。检查清单支持 1 至 20 项。修改计划会清空勾选结果。点击项目下的「记录开始」时，已关联的构建会重新核验，只有 SUCCESS 才能登记。未关联构建时需人工确认。项目配置变化后请核对并更新计划。任一项目开始后，计划与检查项锁定。若项目映射或版本变化，请为新版本新建计划。
+4. 各项目分别登记成功、失败、重试或回滚。尚未开始的项目可取消。失败、取消和回滚必须填写原因，历史按时间倒序展示。计划列表可按名称、项目、环境、版本和进度筛选。发布历史保存在个人工作台中，可随计划删除或由备份替换，请另行保留正式审批与审计材料。
+5. 可手动填写「发布说明」，或在核对后点「AI 发布分析」。发送前请检查资料并移除敏感信息。模型仅收到确认的文本与提示，未自动附带现有发布说明、操作备注、源码差异或构建日志。点击「写入发布说明」将回答追加至可编辑草稿，确认保存后才写入计划。
+
+使用已有 GitLab、Jenkins 和 AI 配置，没有新增必填环境变量。未接入这些服务也可手动规划和记录。最多 100 个计划，每个计划最多 200 条状态记录。数据随个人工作台明文保存到 MySQL 和 JSON 备份，受工作台总容量限制。即时核对结果在切换计划或离开页面后清空。项目删除后保留历史名称和版本信息。
 
 ## 个人知识库
 
@@ -180,7 +192,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.7.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.8.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -246,7 +258,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.7.0
+docker save -o devdeck.tar devdeck:0.8.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

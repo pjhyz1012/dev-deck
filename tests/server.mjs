@@ -43,17 +43,40 @@ try {
   await page.reload()
   await btn('开发中心').click()
   if (process.env.SIMULATED_UPSTREAM === 'true') {
+    await btn('发布管理').click()
+    await btn('新建计划').click()
+    await label('计划名称').fill('联调发布')
+    await label('当前版本').fill('v1')
+    await label('目标版本').fill('release/v2')
+    await label('构建号').fill('6')
+    await label('回滚方案').fill('恢复 v1')
+    await btn('保存计划').click()
+    await btn('核对版本与构建').click()
+    await page.getByText(/Jenkins #6 · 成功/).waitFor()
+    await page.getByText(/GitLab 差异/).click()
+    await page.getByText('新增 · fixture.sql').waitFor()
+    for (const check of await page.locator('.releases input[type=checkbox]').all()) await check.check()
+    await btn('记录开始').click()
+    await btn('确认记录').click()
+    await btn('记录成功').click()
+    await btn('确认记录').click()
+    await page.getByText('发布历史').waitFor()
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'))
     await btn('日志中心').click()
     await label('本地日志').fill('ERROR traceId=ord-42 fixture-raw-text')
     await btn('解析日志').click()
     await btn('记录排查').click()
     await label('问题标题').fill('回调异常')
     const savedRecord = page.waitForResponse(
-      (r) => r.url() === origin + 'api/workspace' && r.request().method() === 'PUT',
+      (r) =>
+        r.url() === origin + 'api/workspace' &&
+        r.request().method() === 'PUT' &&
+        !!r.request().postDataJSON().data.incidents?.length,
     )
     await btn('保存记录').click()
     assert.equal((await savedRecord).status(), 200)
     const logSnapshot = await (await page.request.get(origin + 'api/workspace')).json()
+    assert.equal(logSnapshot.data.releases[0].history.at(-1).state, 'done')
     assert.equal(logSnapshot.data.incidents[0].trace, 'ord-42')
     assert.doesNotMatch(JSON.stringify(logSnapshot), /fixture-raw-text/)
     await btn('排查记录 (1)').click()

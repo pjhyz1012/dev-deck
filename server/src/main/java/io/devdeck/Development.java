@@ -61,6 +61,58 @@ class Development {
                 .collect(Collectors.joining());
     }
 
+    record Comparison(List<String> commits, List<String> files, int commitCount, int fileCount,
+                      boolean partial, boolean sameRef) {}
+    record BuildStatus(int number, String result, long timestamp) {}
+
+    private Projects.Project releaseProject(Principal user, String id, long revision) {
+        var p = projects.get(user,id);
+        if (p.revision()!=revision) throw new ResponseStatusException(CONFLICT);
+        return p;
+    }
+
+    private String ref(String value) {
+        if (!value.matches("[\\p{L}\\p{N}_][\\p{L}\\p{N}_./+@-]{0,119}") ||
+                value.contains("..") || value.contains("//") || value.endsWith("/"))
+            throw new ResponseStatusException(BAD_REQUEST);
+        return UriUtils.encode(value, UTF_8);
+    }
+
+    @GetMapping("/projects/{id}/release/compare")
+    Comparison compare(Principal user, @PathVariable String id, @RequestParam long revision,
+                       @RequestParam String from, @RequestParam String to) {
+        var p = releaseProject(user,id,revision);
+        if (p.gitlabId().isEmpty()) throw new ResponseStatusException(BAD_REQUEST);
+        var data = remote.git.get("/api/v4/projects/"+p.gitlabId()+"/repository/compare?straight=true&from="
+                + ref(from) + "&to=" + ref(to));
+        var commits = data.path("commits");
+        var files = data.path("diffs");
+        if (!commits.isArray() || !files.isArray()) throw new ResponseStatusException(BAD_GATEWAY);
+        var titles = array(commits).stream()
+                .map(c -> c.path("short_id").asText()+" · "+c.path("title").asText()).toList();
+        var paths = array(files).stream().map(f -> {
+            String path = f.path("new_path").asText();
+            if (f.path("deleted_file").asBoolean()) return "删除 · "+f.path("old_path").asText();
+            if (f.path("renamed_file").asBoolean()) return "重命名 · "+f.path("old_path").asText()+" → "+path;
+            return (f.path("new_file").asBoolean() ? "新增 · " : "修改 · ")+path;
+        }).toList();
+        return new Comparison(titles,paths,commits.size(),files.size(),
+                data.path("compare_timeout").asBoolean() || commits.size()>25 || files.size()>25,
+                data.path("compare_same_ref").asBoolean());
+    }
+
+    @GetMapping("/projects/{id}/release/build/{number}")
+    BuildStatus releaseBuild(Principal user, @PathVariable String id, @PathVariable int number,
+                             @RequestParam long revision) {
+        var p = releaseProject(user,id,revision);
+        if (number<1) throw new ResponseStatusException(BAD_REQUEST);
+        var data = remote.jenkins.get(job(p)+"/"+number+"/api/json?tree=number,result,building,timestamp");
+        if (data.path("number").asInt()!=number || !data.path("building").isBoolean())
+            throw new ResponseStatusException(BAD_GATEWAY);
+        return new BuildStatus(number,data.path("building").asBoolean()?"RUNNING":data.path("result").asText("UNKNOWN"),
+                data.path("timestamp").asLong());
+    }
+
     record Build(int number,String result,long timestamp,long duration,String url,Long taskId) {}
 
     @GetMapping("/projects/{id}/builds")

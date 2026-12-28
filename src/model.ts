@@ -1,3 +1,4 @@
+import { validPlans, type Plan } from './releases.ts'
 import { validLibrary, type Article } from './knowledge.ts'
 import { validIncident, type Incident } from './logs.ts'
 import { validFavorite, type Favorite } from './request.ts'
@@ -68,6 +69,7 @@ export interface Workspace {
   note: string
   layout: Panel[]
   hidden: Panel[]
+  releases?: Plan[]
   knowledge?: Article[]
   incidents?: Incident[]
   requests?: Favorite[]
@@ -148,6 +150,7 @@ export function restore(json: string, toolIds: string[]): Workspace {
     !Object.hasOwn(themes, data.theme) ||
     typeof data.note !== 'string' ||
     (data.hideActivity !== undefined && typeof data.hideActivity !== 'boolean') ||
+    (data.releases !== undefined && !validPlans(data.releases)) ||
     (data.knowledge !== undefined && !validLibrary(data.knowledge)) ||
     (data.incidents !== undefined &&
       (!Array.isArray(data.incidents) ||

@@ -13,6 +13,7 @@ const emit = defineEmits<{
   task: [text: string]
   note: [text: string]
   record: [text: string]
+  release: [text: string]
   diagnose: [build: Build]
   projects: []
   search: []
@@ -35,6 +36,7 @@ function add() {
       :session="ai"
       :tasks="tasks"
       :dev="dev"
+      @release="emit('release', $event)"
       @record="emit('record', $event)"
       @note="emit('note', $event)"
     />

@@ -11,6 +11,7 @@ import {
 } from 'vue'
 import {
   LayoutDashboard,
+  Rocket,
   Library,
   Logs,
   Send,
@@ -77,6 +78,7 @@ import { newSession, mask } from './assistant'
 import { debugSession } from './request'
 import type { Incident, IncidentTarget } from './logs'
 import { fromIncident, type Article } from './knowledge'
+import ReleaseCenter from './components/ReleaseCenter.vue'
 import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
@@ -111,6 +113,7 @@ const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
 const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
   projects: { name: '开发中心', icon: GitBranch },
+  releases: { name: '发布管理', icon: Rocket },
   environments: { name: '环境管理', icon: Server },
   debug: { name: 'API 调试', icon: Send },
   logs: { name: '日志中心', icon: Logs },
@@ -131,6 +134,28 @@ const dev = useDevelopment(
 )
 const debug = ref(debugSession())
 const ai = ref(newSession())
+const releaseCenter = ref<InstanceType<typeof ReleaseCenter>>()
+function askRelease(id: string, context: string) {
+  const session = newSession()
+  session.active = true
+  session.draft.releaseId = id
+  session.draft.question =
+    '根据以下发布计划拟定发布说明，分别列出版本变化、依赖与兼容风险、上线验证、回滚条件和待确认项。区分已验证证据和推断，不要将构建成功视为上线成功。'
+  session.draft.context = context
+  session.draft.hint = '仅附计划、检查项、回滚方案与本次核对的构建和差异摘要。请检查敏感信息。'
+  ai.value = session
+  dialog.value = 'assistant'
+}
+async function saveReleaseAnswer(text: string) {
+  const id = ai.value.draft.releaseId
+  if (!d.value.releases?.some((p) => p.id === id)) {
+    ai.value.draft.error = '该发布计划已删除，请复制回答。'
+    return
+  }
+  go('releases')
+  await nextTick()
+  releaseCenter.value?.write(id, mask(text.trim()))
+}
 const logCenter = ref<InstanceType<typeof LogCenter>>()
 async function showIncident(item: Incident) {
   if (item.project !== dev.selected && dev.list.some((p) => p.id === item.project))
@@ -434,7 +459,8 @@ function resetLayout() {
           <button
             v-if="
               key !== 'settings' &&
-              (serverMode || (key !== 'projects' && key !== 'environments' && key !== 'debug'))
+              (serverMode ||
+                (key !== 'projects' && key !== 'environments' && key !== 'debug' && key !== 'releases'))
             "
             :title="p.name"
             :class="{ selected: page === key }"
@@ -505,6 +531,15 @@ function resetLayout() {
           @consumed="seed = undefined"
           @ask="askLibrary"
           @message="toast"
+        />
+        <ReleaseCenter
+          ref="releaseCenter"
+          v-if="serverMode && page === 'releases'"
+          :workspace="d"
+          :dev="dev"
+          @ask="askRelease"
+          @message="toast"
+          @projects="go('projects')"
         />
         <LogCenter
           @capture="capture"
@@ -815,6 +850,7 @@ function resetLayout() {
       :context="pages[page].name"
       :ai="ai"
       @record="fromAnswer"
+      @release="saveReleaseAnswer"
       @note="addNote"
       :dev="dev"
       :tasks="d.tasks"
@@ -902,7 +938,7 @@ function resetLayout() {
     </Modal>
     <Modal v-if="dialog === 'import' && pending" title="确认恢复工作台" @close="dialog = ''">
       <p>
-        将替换当前个人工作台，包括知识库、排查记录、请求收藏及个人偏好。备份包含
+        将替换当前个人工作台，包括发布计划、知识库、排查记录、请求收藏及个人偏好。备份包含
         {{ pending.knowledge?.length || 0 }} 篇资料、{{ pending.apps.length }} 个应用和
         {{ pending.tasks.length }} 条待办，请确认文件来源可信。
       </p>

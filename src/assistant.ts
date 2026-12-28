@@ -20,6 +20,7 @@ export function draft(mode: Mode) {
   return {
     mode,
     question: prompts[mode],
+    releaseId: '',
     incident: undefined as IncidentTarget | undefined,
     context: '',
     build: 0,

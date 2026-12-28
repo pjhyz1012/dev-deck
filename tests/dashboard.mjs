@@ -106,6 +106,7 @@ try {
     .filter((e) => e.id !== 'e32')
   const logCalls = []
   const debugCalls = []
+  let verifyCount = 0
   const savedWorkspaces = []
   const sent = []
   let enabled = true
@@ -145,6 +146,25 @@ try {
         { service: 'gateway', nanos: '1798423200115000000', text: 'INFO traceId=tr-1024 收到订单请求' },
       ]
       return route.fulfill({ json: { lines, limited: false } })
+    }
+    if (path.endsWith('/release/compare')) {
+      assert.equal(req.method(), 'GET')
+      return route.fulfill({
+        json: {
+          commitCount: 2,
+          fileCount: 1,
+          sameRef: false,
+          partial: false,
+          commits: ['81fe260 · 修复网关超时重试', '090911f · 调整错误码'],
+          files: ['修改 · src/Order.java'],
+        },
+      })
+    }
+    if (path.endsWith('/release/build/247')) {
+      assert.equal(req.method(), 'GET')
+      return route.fulfill({
+        json: { number: 247, result: ++verifyCount === 2 ? 'FAILURE' : 'SUCCESS' },
+      })
     }
     if (path === 'projects/p0/debug')
       return route.fulfill({
@@ -243,7 +263,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-070-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-080-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -528,6 +548,56 @@ try {
   assert.doesNotMatch(sent.at(-1).context, /不应附加|tr-1024|local-example/)
   assert.match(sent.at(-1).context, /调整连接池/)
   await btn('关闭').click()
+  await btn('发布管理').click()
+  await btn('新建计划').click()
+  await field('计划名称').fill('订单与网关联合发布')
+  await p.getByLabel('发布环境').selectOption('PROD')
+  await btn('添加项目').click()
+  for (const i of [0, 1]) {
+    await field('当前版本').nth(i).fill('v1.0')
+    await field('目标版本').nth(i).fill('release/v1.1')
+  }
+  await field('构建号').first().fill('247')
+  await field('回滚方案').fill('恢复原镜像并验证订单回调')
+  await checkWidths('release-editor')
+  await btn('保存计划').click()
+  await btn('核对版本与构建').click()
+  await p.getByText(/Jenkins #247 · 成功/).waitFor()
+  await p
+    .getByText(/GitLab 差异/)
+    .first()
+    .click()
+  await p.getByText('修改 · src/Order.java').first().waitFor()
+  assert.ok(await btn('记录开始').first().isDisabled())
+  for (const check of await p.locator('.releases input[type=checkbox]').all()) await check.check()
+  await checkWidths('release')
+  await shot('Release')
+  await btn('记录开始').first().click()
+  await btn('确认记录').click()
+  await p.getByText(/关联构建尚未核实成功/).waitFor()
+  await btn('确认记录').click()
+  await btn('记录成功').click()
+  await btn('确认记录').click()
+  assert.equal(verifyCount, 3)
+  await btn('记录回滚').click()
+  await field('操作说明').fill('回调异常，已恢复旧镜像')
+  await btn('确认记录').click()
+  await p.getByText('回调异常，已恢复旧镜像').waitFor()
+  await btn('AI 发布分析').click()
+  assert.match(await context.inputValue(), /修复网关超时重试/)
+  assert.match(await context.inputValue(), /已回滚/)
+  await btn('预览发送内容').click()
+  await btn('确认发送').click()
+  await btn('编辑回答').click()
+  await field('编辑回答').fill('回归验证：检查网关重试次数')
+  await btn('写入发布说明').click()
+  await btn('保存说明').click()
+  await p.getByText('回归验证：检查网关重试次数').waitFor()
+  await p.waitForTimeout(500)
+  const release = savedWorkspaces.at(-1).data.releases[0]
+  assert.equal(release.history.length, 3)
+  assert.equal(release.targets.length, 2)
+  assert.doesNotMatch(JSON.stringify(release), /Order.java|81fe260/)
   await btn('应用导航').click()
   await shot('Apps')
   await btn('列表视图').click()

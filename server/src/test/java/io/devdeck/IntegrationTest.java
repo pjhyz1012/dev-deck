@@ -86,12 +86,22 @@ class IntegrationTest {
                 else data="{}";
             }
             if ("test-git".equals(headers.getFirst("PRIVATE-TOKEN"))) {
+                if (path.equals("/api/v4/projects/42/repository/compare") &&
+                        "straight=true&from=v1&to=release/v2".equals(query))
+                    data="""
+                        {"commits":[{"short_id":"abcd","title":"change","author_email":"private"}],
+                         "diffs":[{"new_path":"a.sql","new_file":true,"diff":"secret"}],"compare_timeout":true}
+                        """;
                 if (path.equals("/api/v4/projects/42/repository/commits"))
                     data="[{\"short_id\":\"123abc\",\"title\":\"commit\"}]";
                 if (path.equals("/api/v4/projects/42/merge_requests") && query.contains("state=opened"))
                     data="[{\"iid\":12,\"title\":\"MR\"}]";
             }
             if ("Basic dXNlcjp0b2tlbg==".equals(headers.getFirst("Authorization"))) {
+                if (path.equals("/job/team/job/构建/9/api/json"))
+                    data="""
+                        {"number":9,"result":"SUCCESS","building":false,"timestamp":123}
+                        """;
                 if (path.equals("/job/team/job/构建/api/json"))
                     data="{\"builds\":[{\"number\":7,\"result\":\"FAILURE\"}]}";
                 if (path.equals("/job/team/job/构建/7/logText/progressiveText") && "start=17".equals(query)) {
@@ -327,6 +337,16 @@ class IntegrationTest {
                 .content(payload)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         String base="/api/projects/"+json.readTree(saved).path("id").asText();
         mvc.perform(get(base+"/builds").with(user("other"))).andExpect(status().isNotFound());
+        String compare=base+"/release/compare?revision=1&from=v1&to=release/v2";
+        mvc.perform(get(compare).with(user("other"))).andExpect(status().isNotFound());
+        mvc.perform(get(compare.replace("revision=1","revision=2")).with(actor)).andExpect(status().isConflict());
+        mvc.perform(get(compare.replace("release/v2","../bad")).with(actor)).andExpect(status().isBadRequest());
+        mvc.perform(get(compare).with(actor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.commits[0]").value("abcd · change"))
+                .andExpect(jsonPath("$.files[0]").value("新增 · a.sql"))
+                .andExpect(jsonPath("$.partial").value(true));
+        mvc.perform(get(base+"/release/build/9?revision=1").with(user("other"))).andExpect(status().isNotFound());
+        mvc.perform(get(base+"/release/build/9?revision=1").with(actor)).andExpect(jsonPath("$.result").value("SUCCESS"));
         mvc.perform(get(base+"/git/commits").with(actor)).andExpect(jsonPath("$[0].number").value("123abc"));
         mvc.perform(get(base+"/git/merges").with(actor)).andExpect(jsonPath("$[0].number").value("!12"));
         mvc.perform(get(base+"/builds").with(actor)).andExpect(jsonPath("$[0].result").value("FAILURE"));

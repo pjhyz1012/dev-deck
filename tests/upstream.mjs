@@ -22,6 +22,20 @@ createServer(async (req, res) => {
     return json({ build: { version: '1.2.3' }, git: { commit: { id: 'a1b2c3d' } } })
   if (path === '/orders-live/health')
     return json({ status: 'DOWN', version: '1.2.2', commit: 'bbcc123' })
+  if (
+    path === '/api/v4/projects/42/repository/compare' &&
+    req.method === 'GET' &&
+    url.searchParams.get('straight') === 'true' &&
+    url.searchParams.get('from') === 'v1' &&
+    url.searchParams.get('to') === 'release/v2'
+  ) {
+    return json({
+      commits: [{ short_id: 'abc123', title: 'release fixture' }],
+      diffs: [{ new_path: 'fixture.sql', new_file: true }],
+    })
+  }
+  if (path === '/job/team/job/sample/6/api/json' && req.method === 'GET')
+    return json({ number: 6, result: 'SUCCESS', building: false, timestamp: 1700000000000 })
   if (path === '/api/v4/projects/42/repository/commits') {
     return json([
       { short_id: 'abc123', title: 'fix workflow', author_name: 'test', committed_date: '2026-01-01' },

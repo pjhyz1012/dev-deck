@@ -3,13 +3,13 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
-const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
+const server = process.env.TEST_URL ? null : await preview({ preview: { host: '127.0.0.1', port: 0 } })
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(4000)
-  const homepage = server.resolvedUrls.local[0]
+  const homepage = process.env.TEST_URL || server.resolvedUrls.local[0]
   const external = []
   await page.context().route('**/*', (route) => {
     if (!route.request().url().startsWith(homepage)) {
@@ -109,5 +109,5 @@ try {
   console.log('Browser checks passed')
 } finally {
   await browser.close()
-  await server.close()
+  await server?.close()
 }

@@ -5,3 +5,9 @@ services:
     ports:
       - "${DEVDECK_BIND:-127.0.0.1}:${DEVDECK_PORT:-8080}:80"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ | grep -q DevDeck"]
+      interval: 15s
+      timeout: 4s
+      start_period: 10s
+      retries: 3

@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -24,14 +24,20 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: devdeck-web
           path: dist/
           if-no-files-found: error
       - name: Check container
         run: |
-          docker compose up -d --build
+          docker compose up --build --wait --wait-timeout 90
           docker compose exec -T devdeck nginx -t
-          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/ | grep DevDeck
-          docker compose down
+          curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8080/ | grep DevDeck
+          TEST_URL=http://127.0.0.1:8080/ node tests/browser.mjs
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Remove test container
+        if: always()
+        run: docker compose down

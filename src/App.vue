@@ -18,7 +18,7 @@ import {
   Send,
   Server,
   Sparkles,
-  Activity as ActivityIcon,
+  RotateCcw,
   List,
   Grid2x2,
   GitBranch,
@@ -38,8 +38,6 @@ import {
   ArrowUpRight,
   Star,
   Pencil,
-  ArrowUp,
-  ArrowDown,
   History,
   Clock3,
   Download,
@@ -52,7 +50,9 @@ import {
 } from '@lucide/vue'
 import { catalog, toolIds, isTool } from './catalog'
 import {
-  initial,
+  shortcuts,
+  availableQuick,
+  type Quick,
   move,
   uid,
   panels,
@@ -63,7 +63,11 @@ import {
   type Env,
   type Workspace,
 } from './model'
-import { useWorkspace } from './store'
+import { dashboard as buildDashboard } from './layout'
+import LayoutEditor from './components/LayoutEditor.vue'
+import RestorePreview from './components/RestorePreview.vue'
+import SystemStatus from './components/SystemStatus.vue'
+import { useWorkspace, previousWorkspace } from './store'
 import AppLogo from './components/AppLogo.vue'
 import AppEditor from './components/AppEditor.vue'
 import ToolBox from './components/ToolBox.vue'
@@ -129,7 +133,7 @@ const pages = {
   settings: { name: '个人设置', icon: Settings },
 }
 type Page = keyof typeof pages
-const { data: d, warning, saving, canRetry, retry } = useWorkspace()
+const { data: d, warning, saving, canRetry, retry, replace, previousAt } = useWorkspace()
 const page = ref<Page>('home')
 const dialog = ref<'' | 'assistant' | 'search' | 'editor' | 'links' | 'layout' | 'import'>('')
 const projects = ref<InstanceType<typeof Projects>>()
@@ -290,12 +294,19 @@ const date = computed(() =>
 const tasksLeft = computed(() => d.value.tasks.filter((t) => !t.done).length)
 const pinned = computed(() => d.value.apps.filter((a) => a.pinned))
 const favorites = computed(() => d.value.pins.filter(isTool))
-const visible = computed(() => d.value.layout.filter((p) => !d.value.hidden.includes(p)))
-const dashboard = computed(() => {
-  const keys: ((typeof visible.value)[number] | 'activity')[] = [...visible.value]
-  if (serverMode && !d.value.hideActivity) keys.splice(Math.min(2, keys.length), 0, 'activity')
-  return keys
-})
+const dashboard = computed(() => buildDashboard(d.value, serverMode))
+const quick = computed(() => d.value.quick?.filter((k) => availableQuick(k, serverMode)) || [])
+function quickIcon(key: Quick) {
+  if (key === 'add') return Plus
+  if (key === 'search') return Search
+  if (key === 'assistant') return Sparkles
+  return pages[key].icon
+}
+function runQuick(key: Quick) {
+  if (key === 'add') edit()
+  else if (key === 'search' || key === 'assistant') dialog.value = key
+  else go(key)
+}
 const group = ref('')
 const search = ref('')
 const groups = computed(() => [...new Set(d.value.apps.map((a) => a.group))])
@@ -325,6 +336,7 @@ watchEffect(() => {
   document.title = pages[page.value].name + ' · DevDeck'
 })
 function keys(e: KeyboardEvent) {
+  if (restoring.value) return
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (!dialog.value && !document.querySelector('dialog[open]')) {
@@ -451,27 +463,53 @@ function backup() {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+const source = ref('')
+const restoring = ref(false)
+const restoreError = ref('')
+function previewBackup(data: Workspace, title: string) {
+  if (saving.value || warning.value) return toast('请先保存当前更改')
+  pending.value = data
+  source.value = title
+  restoreError.value = ''
+  dialog.value = 'import'
+}
+async function previous() {
+  try {
+    previewBackup(await previousWorkspace(), '上次替换前的工作台')
+  } catch {
+    toast('无法读取恢复点，请刷新后重试')
+  }
+}
 async function loadBackup(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
   try {
-    pending.value = restore(await file.text(), toolIds)
-    dialog.value = 'import'
+    if (file.size > 16 * 1024 * 1024) return toast('备份超过 16 MB，无法导入')
+    const data = restore(await file.text(), toolIds)
+    if (serverMode && JSON.stringify(data).length > 2_000_000)
+      return toast('超出服务端工作台容量，请精简数据')
+    previewBackup(data, file.name)
   } catch {
     toast('备份无效，请检查文件内容和版本')
   }
 }
-function applyBackup() {
-  d.value = pending.value!
-  group.value = search.value = ''
-  go('home')
-}
-function resetLayout() {
-  d.value.layout = initial().layout
-  d.value.hidden = []
-  d.value.hideActivity = false
+async function applyBackup() {
+  if (!pending.value || restoring.value) return
+  restoring.value = true
+  restoreError.value = ''
+  try {
+    await replace(pending.value)
+    pending.value = undefined
+    group.value = search.value = ''
+    go('home')
+    toast('已恢复工作台，替换前的数据可在个人设置中找回')
+  } catch (e) {
+    restoreError.value = (e as Error).message + '。请刷新核对后重试。'
+  } finally {
+    restoring.value = false
+  }
 }
 </script>
 
@@ -658,10 +696,29 @@ function resetLayout() {
               <SlidersHorizontal /><span>自定义布局</span>
             </button>
           </section>
+          <div v-if="quick.length" class="quick-actions row wrap">
+            <button
+              v-for="k in quick"
+              :key="k"
+              :aria-label="'快捷操作 ' + shortcuts[k]"
+              @click="runQuick(k)"
+            >
+              <component :is="quickIcon(k)" />{{ shortcuts[k] }}</button
+            ><i />
+            <button class="icon" title="编辑布局" aria-label="编辑布局" @click="dialog = 'layout'">
+              <Settings2 />
+            </button>
+          </div>
           <div class="dashboard">
-            <template v-for="key in dashboard" :key="key">
-              <Activity v-if="key === 'activity'" :dev="dev" @view="viewProject" @log="openBuild" />
-              <article v-else class="panel" :class="'panel-' + key">
+            <template v-for="{ key, full } in dashboard" :key="key">
+              <Activity
+                :class="{ wide: full }"
+                v-if="key === 'activity'"
+                :dev="dev"
+                @view="viewProject"
+                @log="openBuild"
+              />
+              <article v-else class="panel" :class="['panel-' + key, { wide: full }]">
                 <header>
                   <h2>
                     <component :is="key === 'history' ? History : pages[key].icon" />{{ panels[key]
@@ -849,46 +906,64 @@ function resetLayout() {
             placeholder="记录临时想法、命令或备忘…"
           />
         </article>
-        <article v-if="page === 'settings'" class="panel stack settings">
-          <header v-if="serverMode" style="width: 100%">
-            <h2>{{ session.username }}</h2>
-            <button :disabled="saving" @click="logout"><LogOut />退出登录</button>
-          </header>
-          <h2>个人偏好</h2>
-          <label
-            >显示名称<input
-              :value="d.name"
-              maxlength="24"
-              @change="
-                (e) => {
-                  const field = e.target as HTMLInputElement
-                  d.name = field.value.trim() || d.name
-                  field.value = d.name
-                }
-              "
-          /></label>
-          <label
-            >外观<select v-model="d.theme">
-              <option v-for="(label, key) in themes" :key="key" :value="key">{{ label }}</option>
-            </select></label
-          >
-          <button @click="dialog = 'layout'"><SlidersHorizontal />自定义布局</button>
-          <hr />
-          <h2><ShieldCheck />{{ serverMode ? '工作台数据' : '本地数据' }}</h2>
-          <p>
-            <template v-if="serverMode"
-              >应用、待办、随手记和偏好保存在
-              MySQL。可导入本地版备份。开发中心的项目和诊断关联由服务端独立管理，不包含在备份中。</template
-            ><template v-else
-              >应用地址、待办、随手记和个人偏好仅保存在此浏览器。清除站点数据前请先备份。</template
-            >备份为明文 JSON，请妥善保管，不要填写账号密码或密钥。工具的输入和输出不会保存。
-          </p>
-          <div class="row wrap">
-            <button @click="backup"><Download />导出备份</button>
-            <button @click="($refs.file as HTMLInputElement).click()"><Upload />导入备份</button>
-            <input hidden type="file" ref="file" accept=".json" @change="loadBackup" />
-          </div>
-        </article>
+        <div v-if="page === 'settings'" class="settings-grid">
+          <article class="panel stack settings">
+            <header v-if="serverMode" style="width: 100%">
+              <h2>{{ session.username }}</h2>
+              <button :disabled="saving" @click="logout"><LogOut />退出登录</button>
+            </header>
+            <h2>个人偏好</h2>
+            <label
+              >显示名称<input
+                :value="d.name"
+                maxlength="24"
+                @change="
+                  (e) => {
+                    const field = e.target as HTMLInputElement
+                    d.name = field.value.trim() || d.name
+                    field.value = d.name
+                  }
+                "
+            /></label>
+            <label
+              >外观<select v-model="d.theme">
+                <option v-for="(label, key) in themes" :key="key" :value="key">{{ label }}</option>
+              </select></label
+            >
+            <button @click="dialog = 'layout'"><SlidersHorizontal />自定义布局</button>
+            <small>调整首页卡片、快捷操作和常用工具。</small>
+            <hr />
+            <h2><ShieldCheck />{{ serverMode ? '工作台数据' : '本地数据' }}</h2>
+            <p>
+              <template v-if="serverMode"
+                >工作台保存在 MySQL，可导入本地版备份。项目、环境、诊断关联、站内消息和服务端配置不包含在
+                JSON 备份中。</template
+              ><template v-else
+                >应用地址、待办、随手记和个人偏好仅保存在此浏览器。清除站点数据前请先备份。</template
+              >备份为明文 JSON，请妥善保管，不要填写账号密码或密钥。工具的输入和输出不会保存。
+            </p>
+            <div class="row wrap">
+              <button @click="backup"><Download />导出备份</button>
+              <button :disabled="saving || !!warning" @click="($refs.file as HTMLInputElement).click()">
+                <Upload />导入备份
+              </button>
+              <input hidden type="file" ref="file" accept=".json" @change="loadBackup" />
+            </div>
+            <div class="recovery" v-if="previousAt">
+              <small>上次替换前 · {{ new Date(previousAt).toLocaleString('zh-CN') }}</small>
+              <button :disabled="saving || !!warning" @click="previous">
+                <RotateCcw />恢复上次替换前的数据
+              </button>
+            </div>
+            <small v-else>每次导入前自动保留一个恢复点。</small>
+          </article>
+          <SystemStatus
+            :dev="dev"
+            :interval="inbox.view.interval"
+            :issues="inbox.view.issues"
+            :failed="inbox.view.failedHooks"
+          />
+        </div>
       </main>
     </div>
     <Assistant
@@ -937,62 +1012,28 @@ function resetLayout() {
         <button class="plain" @click="edit(chosen)"><Pencil />编辑应用</button>
       </div>
     </Modal>
-    <Modal v-if="dialog === 'layout'" title="自定义布局" @close="dialog = ''">
-      <div class="stack">
-        <label class="check" v-if="serverMode"
-          ><input
-            type="checkbox"
-            :checked="!d.hideActivity"
-            @change="d.hideActivity = !d.hideActivity"
-          /><ActivityIcon />研发动态</label
-        >
-        <div class="row" v-for="(key, i) in d.layout" :key="key">
-          <label class="check grow"
-            ><input
-              type="checkbox"
-              :checked="!d.hidden.includes(key)"
-              :disabled="visible.length === 1 && visible.includes(key)"
-              @change="toggle(d.hidden, key)"
-            />{{ panels[key] }}</label
-          >
-          <button
-            class="icon"
-            :disabled="!i"
-            :aria-label="'上移' + panels[key]"
-            @click="move(d.layout, i, i - 1)"
-          >
-            <ArrowUp />
-          </button>
-          <button
-            class="icon"
-            :disabled="i === d.layout.length - 1"
-            :aria-label="'下移' + panels[key]"
-            @click="move(d.layout, i, i + 1)"
-          >
-            <ArrowDown />
-          </button>
-        </div>
-        <footer>
-          <button class="plain" @click="resetLayout">恢复默认</button><i /><button
-            class="primary"
-            @click="dialog = ''"
-          >
-            完成
-          </button>
-        </footer>
-      </div>
-    </Modal>
-    <Modal v-if="dialog === 'import' && pending" title="确认恢复工作台" @close="dialog = ''">
-      <p>
-        将替换当前个人工作台，包括发布计划、知识库、排查记录、请求收藏及个人偏好。备份包含
-        {{ pending.knowledge?.length || 0 }} 篇资料、{{ pending.apps.length }} 个应用和
-        {{ pending.tasks.length }} 条待办，请确认文件来源可信。
-      </p>
-      <footer>
-        <button @click="dialog = ''">取消</button
-        ><button class="danger" @click="applyBackup">确认替换</button>
-      </footer>
-    </Modal>
+    <LayoutEditor
+      v-if="dialog === 'layout'"
+      :workspace="d"
+      @close="dialog = ''"
+      @apply="
+        (draft) => {
+          Object.assign(d, draft)
+          dialog = ''
+          toast('已更新首页布局')
+        }
+      "
+    />
+    <RestorePreview
+      v-if="dialog === 'import' && pending"
+      :current="d"
+      :next="pending"
+      :busy="restoring"
+      :error="restoreError"
+      :source="source"
+      @close="dialog = ''"
+      @confirm="applyBackup"
+    />
     <div v-if="message" role="status" class="toast">{{ message }}</div>
   </div>
 </template>

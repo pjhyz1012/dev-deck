@@ -21,6 +21,8 @@ import static org.springframework.http.HttpStatus.*;
 class ApiDebug {
     private final Environments environments;
     private final List<String> allowed, writes;
+    int allowedCount() { return allowed.size(); }
+    long writeCount() { return allowed.stream().filter(writes::contains).count(); }
     private final Semaphore slots = new Semaphore(6);
     private final HttpClient client = HttpClient.newBuilder()
         .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(4)).build();

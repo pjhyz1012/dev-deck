@@ -255,6 +255,45 @@ class IntegrationTest {
                 .with(csrf())).andExpect(status().isNoContent());
     }
 
+    @Test void statusExposesCountsWithoutSecrets() throws Exception {
+        String path="/api/system/status";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        var response=mvc.perform(get(path).with(user("status-owner")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].configured").value(true))
+            .andExpect(jsonPath("$[1].label").value("GitLab"))
+            .andExpect(jsonPath("$[1].configured").value(true))
+            .andReturn().getResponse().getContentAsString(UTF_8);
+        for(String secret:List.of("test-git","test-key","key-in-server","127.0.0.1","log-read","key=fixture"))
+            Assertions.assertFalse(response.contains(secret));
+    }
+
+    @Test void importsAreRevisionCheckedAndRecoverable() throws Exception {
+        String path="/api/workspace";
+        var actor=user("restore-owner");
+        String data="""
+            {"version":1,"name":"demo","apps":[],"tasks":[],"layout":[]}
+            """;
+        var first=json.writeValueAsString(Map.of("revision",0,"data",json.readTree(data),
+                "initial",json.readTree(data.replace("demo","initial"))));
+        mvc.perform(put(path+"/restore").with(actor).contentType("application/json").content(first))
+            .andExpect(status().isForbidden());
+        mvc.perform(put(path+"/restore").with(actor).with(csrf()).contentType("application/json").content(first))
+            .andExpect(jsonPath("$.revision").value(1)).andExpect(jsonPath("$.previousAt").isNumber());
+        mvc.perform(get(path+"/previous").with(actor)).andExpect(jsonPath("$.name").value("initial"));
+        mvc.perform(get(path+"/previous").with(user("unrelated"))).andExpect(status().isNotFound());
+        String second=json.writeValueAsString(Map.of("revision",1,"data",json.readTree(data.replace("demo","replacement"))));
+        mvc.perform(put(path+"/restore").with(actor).with(csrf()).contentType("application/json").content(second))
+            .andExpect(jsonPath("$.revision").value(2));
+        mvc.perform(put(path+"/restore").with(actor).with(csrf()).contentType("application/json").content(second))
+            .andExpect(status().isConflict());
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.data.name").value("replacement"));
+        mvc.perform(get(path+"/previous").with(actor)).andExpect(jsonPath("$.name").value("demo"));
+        String normal=json.writeValueAsString(Map.of("revision",2,"data",json.readTree(data.replace("demo","normal"))));
+        mvc.perform(put(path).with(actor).with(csrf()).contentType("application/json").content(normal))
+            .andExpect(jsonPath("$.revision").value(3));
+        mvc.perform(get(path+"/previous").with(actor)).andExpect(jsonPath("$.name").value("demo"));
+    }
+
     @Test void workspaceIsIsolatedAndDoesNotOverwriteNewChanges() throws Exception {
         String snapshot="""
             {"revision":0,"data":{"version":1,"name":"demo","apps":[],"tasks":[],"layout":[]}}

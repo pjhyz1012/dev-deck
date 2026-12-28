@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.9.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.0.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -13,6 +13,14 @@
 - 构建成功率按最近 20 条记录中成功的次数除以成功、失败和不稳定的总次数计算。异常构建包含失败和不稳定两类。缺少配置、读取失败和暂无记录分别提示。
 - 打开右侧「工作助手」可处理待办。服务端版还可查看异常构建、确认发起 DevAgent 诊断或打开已有报告。在「AI 助手」中可以提问、分析构建、总结提交或生成日报。
 - 应用导航可切换卡片和列表。开发工具使用 CodeMirror，支持 JSON、SQL、XML 语法高亮和折叠。按 Ctrl / ⌘ + Enter 执行，拖动分隔条调整宽度，双击还原。小屏幕上下排列输入和输出。
+
+## 自定义首页
+
+在首页或个人设置打开「自定义布局」。调整后点「完成」保存，取消或关闭会放弃本次调整。旧版数据保留原有的模块顺序和显隐设置。
+
+- **首页布局** 提供日常工作、开发调试、专注待办三套模板。套用模板会同时替换快捷操作，保留常用工具和应用收藏。拖动预览卡片或用箭头排序，勾选需要的模块。桌面端支持并排和整行两种宽度，落单卡片自动铺满，小屏幕改为单列。服务端版的研发动态也可排序、隐藏和调整宽度。
+- **快捷操作** 最多添加 6 个入口，移除全部后隐藏快捷栏。服务端专用入口在本地版不可用。
+- **常用工具** 支持增减和排序，前 4 项同步到侧栏。开发工具里的星标也可修改这份列表。
 
 ## 服务端版快速启动
 
@@ -37,6 +45,35 @@ docker compose -f compose.server.yaml ps
 - 默认仅绑定回环地址。公司内网访问可配置 HTTPS 反向代理并设 `COOKIE_SECURE=true`，按需指定服务器的 `DEVDECK_BIND`。请限制可访问范围。部署到站点根路径，反向代理须转发 `/api/` 并保留 Cookie。
 - 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目、环境、检查记录和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
 - 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
+
+## v1.0 升级与验收
+
+已有 Compose 部署请在原项目目录操作，保留原有的环境文件、数据库卷、项目名和账号名。先备份数据库与配置，再更新代码。以下示例适用于本仓库默认的 MySQL 容器，导出的 SQL 含内网数据，需妥善保管并转存到受控备份位置。
+
+```sh
+set -e
+umask 077
+backup_dir=$(mktemp -d "$HOME/devdeck-backup.XXXXXXXX")
+cp .env "$backup_dir/"
+docker compose -f compose.server.yaml exec -T mysql sh -c \
+  'MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump -u "$MYSQL_USER" --single-transaction --no-tablespaces --skip-lock-tables "$MYSQL_DATABASE"' \
+  > "$backup_dir/devdeck.sql"
+test -s "$backup_dir/devdeck.sql"
+printf '备份位置 %s\n' "$backup_dir"
+git pull --ff-only
+docker compose -f compose.server.yaml up -d --build --wait
+docker compose -f compose.server.yaml ps
+```
+
+- 服务端启动时 Flyway V4 在 `workspace` 表添加恢复点字段。升级后登录，检查原项目、随手记、首页布局和消息，再检查「个人设置 → 系统与集成」。使用外部 MySQL 时请按现有数据库流程备份与恢复。
+- 「系统与集成」显示数据库读取结果和集成配置情况。可选项目，点击 GitLab 或 Jenkins 的「验证」，只读取提交或构建列表。其他集成只展示配置或最近检查信息。该页不会触发诊断、调用模型或发送群消息。本地版仅验证浏览器存储读写。
+- 如需整库恢复，先停止应用写入，将备份导入独立的空库，在隔离环境使用匹配版本验证后再切换。把 `NOTIFY_INTERVAL_SECONDS` 设为 0，移除测试环境的机器人地址，避免验证期间推送。保留旧库，直到验证完成。
+
+### 工作台 JSON 与恢复点
+
+「个人设置 → 导出备份」生成明文 JSON，覆盖个人配置、首页布局、应用、待办、随手记、知识库、发布计划、排查记录和请求收藏。项目、服务环境、诊断关联、站内消息、恢复点、集成配置和凭证需另行备份。
+
+导入前会校验数据，显示当前与导入后的记录数量。确认替换时保存一个恢复点。选「恢复上次替换前的数据」可再次预览并确认。普通编辑不会更新恢复点，再次替换会覆盖上一个恢复点。服务端按账号和工作台版本保存，本地版保存在同一浏览器的站点存储中，清理站点数据也会清除恢复点。空间不足或发生版本冲突时，请先导出当前内容并刷新核对。
 
 ## 开发中心配置
 
@@ -214,7 +251,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.9.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.0.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -222,7 +259,7 @@ java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 2. 每个应用至少填写一个地址，可设置默认、DEV、TEST、UAT 和 PROD。单地址直接打开，多地址先选择环境。生产入口会单独标色。
 3. 在「应用导航」编辑、分组、收藏或拖动排序。在「开发工具」点击星标调整首页工具，前四项同步到侧栏。
 4. 用「自定义布局」调整模块顺序与可见性。「个人设置」提供显示名称、浅色、深色、跟随系统和 JSON 备份恢复。
-5. 首页三条入门待办可以勾选、编辑或删除。待办、随手记与最近使用记录都由当前浏览器管理。
+5. 首页三条入门待办可以勾选、编辑或删除。本地版数据保存在浏览器，服务端版保存在 MySQL。
 
 ## 快捷命令
 
@@ -280,7 +317,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.9.0
+docker save -o devdeck.tar devdeck:1.0.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

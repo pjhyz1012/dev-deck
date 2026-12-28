@@ -130,6 +130,20 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if (path === 'system/status')
+      return route.fulfill({
+        json: [
+          { key: 'database', label: '工作台数据库', configured: true, detail: '已读取 4 个项目' },
+          { key: 'gitlab', label: 'GitLab', configured: true, detail: '3 个项目已绑定' },
+          { key: 'jenkins', label: 'Jenkins', configured: true, detail: '3 个任务已绑定' },
+          { key: 'agent', label: 'DevAgent', configured: true, detail: '3 个诊断映射' },
+          { key: 'ai', label: 'AI 助手', configured: true, detail: '模型网关' },
+          { key: 'loki', label: 'Loki', configured: true, detail: '1 个可用环境映射' },
+          { key: 'services', label: '服务健康', configured: true, detail: '8 个允许地址' },
+          { key: 'debug', label: 'API 调试', configured: true, detail: '2 个允许地址，1 个可写' },
+          { key: 'hooks', label: '群机器人', configured: false, detail: '' },
+        ],
+      })
     if (path === 'notifications') {
       if (req.method() === 'PUT') {
         const { action, ids } = req.postDataJSON()
@@ -295,7 +309,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-090-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-100-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -313,6 +327,24 @@ try {
   await btn('查看构建 #248 日志').waitFor()
   await p.getByText('82%', { exact: true }).waitFor()
   await shot('Home')
+  await btn('自定义布局').click()
+  await btn('开发调试').click()
+  await checkWidths('editor')
+  await shot('Layout')
+  await btn('完成').click()
+  await p.locator('.dashboard > .feed.wide:first-child').waitFor()
+  await checkWidths('development')
+  await btn('快捷操作 API 调试').waitFor()
+  await btn('个人设置').click()
+  await btn('验证 GitLab').click()
+  await p.getByText('读取成功', { exact: true }).waitFor()
+  await checkWidths('settings')
+  await shot('Settings')
+  await btn('自定义布局').click()
+  await btn('恢复默认').click()
+  await btn('完成').click()
+  await btn('工作首页').click()
+  await btn('查看构建 #248 日志').waitFor()
   await checkWidths('home')
   await p.setViewportSize({ width: 390, height: 844 })
   await shot('Mobile')

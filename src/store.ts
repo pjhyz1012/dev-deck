@@ -3,7 +3,21 @@ import { ref, watch, onUnmounted } from 'vue'
 import { initial, restore, type Workspace } from './model'
 import { toolIds } from './catalog'
 const key = 'devdeck.workspace.v1'
+const previousKey = key + '.previous'
+export async function previousWorkspace() {
+  const data = serverMode
+    ? await api<Workspace>('workspace/previous')
+    : JSON.parse(localStorage.getItem(previousKey) || 'null')?.data
+  return restore(JSON.stringify(data), toolIds)
+}
 function localWorkspace() {
+  const previousAt = ref(0)
+  try {
+    previousAt.value = JSON.parse(localStorage.getItem(previousKey) || 'null')?.at || 0
+  } catch {
+    /* A missing checkpoint does not block the workspace. */
+  }
+
   const warning = ref('')
   let snapshot: string | null = null
   let locked = false
@@ -38,13 +52,33 @@ function localWorkspace() {
     },
     { deep: true },
   )
-  return { data, warning }
+  async function replace(next: Workspace) {
+    if (locked || warning.value || localStorage.getItem(key) !== snapshot)
+      throw Error('工作台已变化，请刷新后重试')
+    const old = localStorage.getItem(previousKey)
+    const at = Date.now()
+    const serialized = JSON.stringify(next)
+    try {
+      localStorage.setItem(previousKey, JSON.stringify({ at, data: data.value }))
+      localStorage.setItem(key, serialized)
+    } catch {
+      if (old === null) localStorage.removeItem(previousKey)
+      else localStorage.setItem(previousKey, old)
+      throw Error('空间不足或存储不可用，未替换工作台')
+    }
+    previousAt.value = at
+    snapshot = serialized
+    data.value = next
+  }
+  return { data, warning, replace, previousAt }
 }
 
 let loaded: Workspace
-let revision = 0
+let revision = 0,
+  previousTime = 0
 export async function prepareWorkspace() {
-  const result = await api<{ data: Workspace | null; revision: number }>('workspace')
+  const result = await api<{ data: Workspace | null; revision: number; previousAt: number }>('workspace')
+  previousTime = result.previousAt || 0
   revision = result.revision
   loaded = result.data
     ? restore(JSON.stringify(result.data), toolIds)
@@ -55,6 +89,8 @@ export function useWorkspace() {
   if (!serverMode)
     return { ...localWorkspace(), saving: ref(false), retry: () => {}, canRetry: ref(false) }
   const data = ref(loaded)
+  const previousAt = ref(previousTime)
+  let replacing = false
   const warning = ref('')
   const saving = ref(false)
   const canRetry = ref(false)
@@ -62,7 +98,25 @@ export function useWorkspace() {
     locked = false,
     writing = false
   let timer: number
+  async function replace(next: Workspace) {
+    if (writing || dirty || locked || saving.value) throw Error('请先完成当前工作台的保存')
+    writing = saving.value = true
+    try {
+      const result = await api<{ revision: number; previousAt: number }>('workspace/restore', 'PUT', {
+        revision,
+        data: next,
+        initial: revision === 0 ? data.value : undefined,
+      })
+      revision = result.revision
+      previousAt.value = result.previousAt
+      replacing = true
+      data.value = next
+    } finally {
+      replacing = writing = saving.value = false
+    }
+  }
   function schedule() {
+    if (replacing) return
     dirty = true
     if (locked) return
     saving.value = true
@@ -100,5 +154,5 @@ export function useWorkspace() {
     clearTimeout(timer)
     window.removeEventListener('beforeunload', warn)
   })
-  return { data, warning, saving, canRetry, retry: send }
+  return { data, warning, saving, canRetry, retry: send, previousAt, replace }
 }

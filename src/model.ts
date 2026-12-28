@@ -12,6 +12,26 @@ export const panels = {
   history: '最近使用',
 }
 export type Panel = keyof typeof panels
+export const widgets = { ...panels, activity: '研发动态' }
+export type Widget = keyof typeof widgets
+export const shortcuts = {
+  add: '添加应用',
+  search: '快捷命令',
+  assistant: '工作助手',
+  tasks: '我的待办',
+  note: '随手记',
+  knowledge: '知识库',
+  logs: '日志中心',
+  inbox: '消息中心',
+  projects: '开发中心',
+  debug: 'API 调试',
+  releases: '发布管理',
+  environments: '环境管理',
+}
+export type Quick = keyof typeof shortcuts
+export function availableQuick(key: Quick, server: boolean) {
+  return server || !['projects', 'debug', 'releases', 'environments'].includes(key)
+}
 export const themes = { auto: '跟随系统', light: '浅色', dark: '深色' }
 export const brands = [
   'GitLab',
@@ -76,6 +96,9 @@ export interface Workspace {
   incidents?: Incident[]
   requests?: Favorite[]
   hideActivity?: boolean
+  activityAt?: number
+  wide?: Widget[]
+  quick?: Quick[]
   recent: string[]
   pins: string[]
 }
@@ -151,6 +174,11 @@ export function restore(json: string, toolIds: string[]): Workspace {
     typeof data.theme !== 'string' ||
     !Object.hasOwn(themes, data.theme) ||
     typeof data.note !== 'string' ||
+    (data.activityAt !== undefined &&
+      (!Number.isInteger(data.activityAt) || data.activityAt < 0 || data.activityAt > keys.length)) ||
+    (data.wide !== undefined && !validList(data.wide, Object.keys(widgets))) ||
+    (data.quick !== undefined &&
+      (!validList(data.quick, Object.keys(shortcuts)) || data.quick.length > 6)) ||
     (data.hideActivity !== undefined && typeof data.hideActivity !== 'boolean') ||
     (data.releases !== undefined && !validPlans(data.releases)) ||
     (data.knowledge !== undefined && !validLibrary(data.knowledge)) ||

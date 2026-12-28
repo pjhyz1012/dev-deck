@@ -20,6 +20,7 @@ class Logs {
     private final Remote.Endpoint loki;
     private final ObjectMapper json;
     private final Map<String,Map<String,String>> sources = new HashMap<>();
+    int sourceCount(String id) { return loki.ready() ? sources.getOrDefault(id,Map.of()).size() : 0; }
 
     Logs(Projects projects, Remote remote, ObjectMapper json, @Value("${deck.loki-url}") String url,
          @Value("${deck.loki-token}") String token, @Value("${deck.loki-sources}") String mapping) {

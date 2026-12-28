@@ -1,0 +1,2 @@
+ALTER TABLE workspace ADD COLUMN previous_payload MEDIUMTEXT;
+ALTER TABLE workspace ADD COLUMN previous_at BIGINT NOT NULL DEFAULT 0;

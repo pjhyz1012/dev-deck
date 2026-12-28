@@ -43,6 +43,33 @@ try {
   await page.reload()
   await btn('开发中心').click()
   if (process.env.SIMULATED_UPSTREAM === 'true') {
+    await btn('个人设置').click()
+    await btn('验证 GitLab').click()
+    await page.getByText('读取成功', { exact: true }).waitFor()
+    await btn('验证 Jenkins').click()
+    await page.getByText('读取成功', { exact: true }).nth(1).waitFor()
+    const original = await (await page.request.get(origin + 'api/workspace')).json()
+    const imported = { ...original.data, note: 'imported content' }
+    await page
+      .locator('[type=file]')
+      .setInputFiles({
+        name: 'legacy.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(imported)),
+      })
+    await btn('确认替换').click()
+    await label('随手记').waitFor()
+    assert.equal(await label('随手记').inputValue(), 'imported content')
+    await page.reload()
+    await btn('个人设置').click()
+    await btn('恢复上次替换前的数据').click()
+    await btn('确认替换').click()
+    await label('随手记').waitFor()
+    assert.equal(await label('随手记').inputValue(), value)
+    assert.equal(
+      (await (await page.request.get(origin + 'api/workspace/previous')).json()).note,
+      'imported content',
+    )
     await btn('发布管理').click()
     await btn('新建计划').click()
     await label('计划名称').fill('联调发布')

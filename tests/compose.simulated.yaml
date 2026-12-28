@@ -1,0 +1,17 @@
+services:
+  fixture:
+    image: node:24-alpine
+    environment:
+      FIXTURE_BIND: 0.0.0.0
+    volumes:
+      - ./tests/upstream.mjs:/upstream.mjs:ro
+    command: ["node", "/upstream.mjs"]
+  server:
+    environment:
+      GITLAB_URL: http://fixture:8288
+      GITLAB_TOKEN: fixture
+      JENKINS_URL: http://fixture:8288
+      JENKINS_USER: fixture
+      JENKINS_TOKEN: fixture
+      DEVAGENT_URL: http://fixture:8288
+      DEVAGENT_KEY: fixture

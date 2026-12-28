@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+const origin = process.env.TEST_URL || 'http://127.0.0.1:8080/'
+const password = process.env.DECK_PASSWORD
+assert(password, 'Set DECK_PASSWORD for the isolated test instance')
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+try {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const btn = (name) => page.getByRole('button', { name, exact: true })
+  const label = (name) => page.getByLabel(name, { exact: true })
+  async function login() {
+    await label('账号').fill(process.env.DECK_USER || 'admin')
+    await label('密码').fill(password)
+    await btn('登录').click()
+    await btn('开发中心').waitFor()
+  }
+  await page.goto(origin)
+  assert.equal((await page.request.get(origin + 'api/projects')).status(), 401)
+  await login()
+  const value = 'test-' + Date.now()
+  const saved = page.waitForResponse(
+    (r) => r.url() === origin + 'api/workspace' && r.request().method() === 'PUT',
+  )
+  await label('随手记').fill(value)
+  assert.equal((await saved).status(), 200)
+  assert.equal(await page.evaluate(() => localStorage.getItem('devdeck.workspace.v1')), null)
+  await page.reload()
+  await btn('开发中心').waitFor()
+  assert.equal(await label('随手记').inputValue(), value)
+  await btn('开发中心').click()
+  await btn('新建项目').click()
+  await label('项目名称').fill(value)
+  await label('GitLab 项目 ID').fill('42')
+  await label('Jenkins 任务路径').fill('team/sample')
+  await label('DevAgent 项目键').fill('foo')
+  await label('DevAgent 任务键').fill('bar')
+  await btn('保存项目').click()
+  await btn('编辑项目').waitFor()
+  await page.reload()
+  await btn('开发中心').click()
+  if (process.env.SIMULATED_UPSTREAM === 'true') {
+    await btn('最近提交').click()
+    await page.getByText('fix workflow', { exact: false }).first().waitFor()
+    await btn('待合并 MR').click()
+    await page.getByText('review workspace', { exact: false }).first().waitFor()
+    await btn('最近构建').click()
+    await btn('日志').click()
+    await page.getByText('开始结束', { exact: true }).waitFor()
+    await btn('关闭').click()
+    await btn('诊断').click()
+    await btn('确认发起诊断').click()
+    await page.getByText('构建失败分析测试报告').waitFor()
+    await btn('关闭').click()
+    await btn('查看诊断').click()
+    await page.getByText('构建失败分析测试报告').waitFor()
+    await btn('关闭').click()
+  }
+  await btn('编辑项目').click()
+  assert.equal(await label('项目名称').inputValue(), value)
+  await label('项目名称').fill(value + '-edit')
+  await btn('保存项目').click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await btn('编辑项目').click()
+  assert.equal(await label('项目名称').inputValue(), value + '-edit')
+  await btn('删除').click()
+  await btn('确认删除').click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await btn('个人设置').click()
+  await btn('退出登录').click()
+  await btn('登录').waitFor()
+  assert.equal((await page.request.get(origin + 'api/workspace')).status(), 401)
+  assert.deepEqual(errors, [])
+  console.log('Server session, persistence, project CRUD and logout passed')
+} finally {
+  await browser.close()
+}

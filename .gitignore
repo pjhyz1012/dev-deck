@@ -10,3 +10,6 @@ devdeck-*.json
 .idea/
 
 *.tar
+
+server/target/
+!.env.example

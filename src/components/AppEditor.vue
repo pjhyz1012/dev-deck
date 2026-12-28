@@ -59,7 +59,7 @@ function submit() {
         >
         <label class="check"><input type="checkbox" v-model="draft.pinned" />在首页显示</label>
       </div>
-      <p>至少填写一个地址。仅保存在本浏览器，请勿填写密钥。</p>
+      <p>至少填写一个地址，请勿填写账号密码或密钥。</p>
       <label v-for="env in environments" :key="env" class="address"
         ><span :class="{ red: env === 'PROD' }">{{ env }}</span
         ><input v-model="draft.urls[env]" placeholder="https://" spellcheck="false"

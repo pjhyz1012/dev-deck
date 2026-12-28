@@ -2,6 +2,8 @@
 import { computed, ref, onMounted, onUnmounted, watchEffect } from 'vue'
 import {
   LayoutDashboard,
+  GitBranch,
+  LogOut,
   LayoutGrid,
   SquareCheckBig,
   Wrench,
@@ -50,9 +52,21 @@ import Palette from './components/Palette.vue'
 import Modal from './components/Modal.vue'
 import TaskList from './components/TaskList.vue'
 
+import { api, serverMode, session } from './api'
+import Projects from './components/Projects.vue'
+async function logout() {
+  if (saving.value || (warning.value && !confirm('存在未保存的修改，确认退出并放弃这些修改？'))) return
+  try {
+    await api('logout', 'POST')
+    location.reload()
+  } catch {
+    toast('退出失败，请刷新页面确认登录状态')
+  }
+}
 const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
 const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
+  projects: { name: '开发中心', icon: GitBranch },
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
   tasks: { name: '我的待办', icon: SquareCheckBig },
@@ -60,7 +74,7 @@ const pages = {
   settings: { name: '个人设置', icon: Settings },
 }
 type Page = keyof typeof pages
-const { data: d, warning } = useWorkspace()
+const { data: d, warning, saving, canRetry, retry } = useWorkspace()
 const page = ref<Page>('home')
 const box = ref<InstanceType<typeof ToolBox>>()
 const compact = ref(false)
@@ -274,7 +288,7 @@ function resetLayout() {
         <small>工作空间</small>
         <template v-for="(p, key) in pages" :key="key">
           <button
-            v-if="key !== 'settings'"
+            v-if="key !== 'settings' && (key !== 'projects' || serverMode)"
             :title="p.name"
             :class="{ selected: page === key }"
             @click="go(key)"
@@ -302,7 +316,11 @@ function resetLayout() {
         </button>
         <hr />
         <button class="profile" @click="go('settings')">
-          <strong>{{ Array.from(d.name)[0] }}</strong><span>{{ d.name }}<small>本地工作空间</small></span
+          <strong>{{ Array.from(d.name)[0] }}</strong><span
+            >{{ d.name
+            }}<small>{{
+              serverMode ? (saving ? '正在保存…' : session.username + ' · 服务端') : '本地工作空间'
+            }}</small></span
           ><Settings2 />
         </button>
       </div>
@@ -320,7 +338,10 @@ function resetLayout() {
         <button class="primary" @click="edit()"><Plus />添加应用</button>
       </div>
       <main>
-        <div v-if="warning" role="alert" class="warning">{{ warning }}</div>
+        <div v-if="warning" role="alert" class="warning">
+          {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
+        </div>
+        <Projects v-if="page === 'projects'" />
         <template v-if="page === 'home'">
           <section class="hero">
             <div class="row"><CalendarDays />{{ date }}</div>
@@ -482,7 +503,7 @@ function resetLayout() {
         <article v-if="page === 'note'" class="panel stack">
           <header>
             <h2>随手记</h2>
-            <p>自动保存到本浏览器</p>
+            <p>{{ serverMode ? (saving ? '正在保存…' : '保存到工作台服务') : '自动保存到本浏览器' }}</p>
           </header>
           <textarea
             class="note full"
@@ -492,6 +513,10 @@ function resetLayout() {
           />
         </article>
         <article v-if="page === 'settings'" class="panel stack settings">
+          <header v-if="serverMode" style="width: 100%">
+            <h2>{{ session.username }}</h2>
+            <button :disabled="saving" @click="logout"><LogOut />退出登录</button>
+          </header>
           <h2>个人偏好</h2>
           <label
             >显示名称<input
@@ -512,10 +537,14 @@ function resetLayout() {
           >
           <button @click="dialog = 'layout'"><SlidersHorizontal />自定义布局</button>
           <hr />
-          <h2><ShieldCheck />本地数据</h2>
+          <h2><ShieldCheck />{{ serverMode ? '工作台数据' : '本地数据' }}</h2>
           <p>
-            应用地址、待办、随手记和个人偏好仅保存在此浏览器。清除站点数据前请先备份。备份为明文
-            JSON，请妥善保管，不要填写账号密码或密钥。工具的输入和输出不会保存。
+            <template v-if="serverMode"
+              >应用、待办、随手记和偏好保存在
+              MySQL。可导入本地版备份。开发中心的项目和诊断关联由服务端独立管理，不包含在备份中。</template
+            ><template v-else
+              >应用地址、待办、随手记和个人偏好仅保存在此浏览器。清除站点数据前请先备份。</template
+            >备份为明文 JSON，请妥善保管，不要填写账号密码或密钥。工具的输入和输出不会保存。
           </p>
           <div class="row wrap">
             <button @click="backup"><Download />导出备份</button>

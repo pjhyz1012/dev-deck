@@ -41,3 +41,42 @@ jobs:
       - name: Remove test container
         if: always()
         run: docker compose down
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      COMPOSE_FILE: compose.server.yaml:tests/compose.simulated.yaml
+      SIMULATED_UPSTREAM: "true"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Generate ephemeral test credentials
+        run: |
+          for key in DB_ROOT_PASSWORD DB_PASSWORD DECK_PASSWORD; do
+            echo "$key=$(openssl rand -hex 20)" >> "$GITHUB_ENV"
+          done
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build, run Java tests and start MySQL
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Verify server UI against MySQL
+        run: |
+          node tests/server.mjs
+          docker compose cp server:/app/devdeck.jar devdeck.jar
+      - uses: actions/upload-artifact@v6
+        with:
+          name: devdeck-server
+          path: devdeck.jar
+          if-no-files-found: error
+      - name: Show server logs on failure
+        if: failure()
+        run: docker compose logs --tail 100
+      - name: Clean up isolated workflow database
+        if: always()
+        run: docker compose down -v

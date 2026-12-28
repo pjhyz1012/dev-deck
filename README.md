@@ -1,6 +1,61 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。首版使用 Vue 3、TypeScript 和 Vite，部署产物是静态文件。运行时不依赖 CDN、数据库或外部模型服务。
+面向内网的个人 IT 工作台。v0.2.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+
+| 部署方式 | 功能与存储 | 启动文件 |
+| --- | --- | --- |
+| 服务端版 | 个人登录、MySQL、开发中心、GitLab、Jenkins、DevAgent 和全部基础工具 | `compose.server.yaml` |
+| 本地版 | 无登录，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
+
+## 服务端版快速启动
+
+需要 Docker Compose v2。在项目根目录操作。已有 `.env` 时请保留原文件，按模板补充配置。
+
+```sh
+cp -n .env.example .env
+chmod 600 .env
+```
+
+在 `.env` 分别填写 `DECK_PASSWORD`、`DB_PASSWORD` 和 `DB_ROOT_PASSWORD`，三者使用不同的随机密码。工作台密码至少 12 个字符，最多 72 个 UTF-8 字节。默认账号为 `admin`，可通过 `DECK_USER` 调整。账号名支持英文字母、数字、点、短横线和下划线。
+
+```sh
+docker compose -f compose.server.yaml up -d --build --wait
+docker compose -f compose.server.yaml ps
+```
+
+打开 [127.0.0.1:8080](http://127.0.0.1:8080)，登录后选择「开发中心 → 新建项目」。不配置外部服务也可以管理项目和使用其他工作台功能。默认端口与本地版相同，同时运行时请调整 `DEVDECK_PORT`。
+
+- 服务端版使用 Java 21、Spring Boot、Spring Security、Flyway 和 MySQL 8.4，前端随 JAR 同源提供。MySQL 仅在 Compose 网络内监听，持久化使用命名卷。通过 `docker compose -f compose.server.yaml down` 停止服务可保留卷。请独立备份数据库，避免用 `down -v` 删除数据。
+- 每个实例服务一个个人账号，使用环境变量配置身份和集成凭证，不开放注册。修改工作台密码后重新执行启动命令，旧会话失效。修改用户名会切换工作空间。MySQL 的初始化密码仅在空卷首次启动时生效。
+- 默认仅绑定回环地址。公司内网访问可配置 HTTPS 反向代理并设 `COOKIE_SECURE=true`，按需指定服务器的 `DEVDECK_BIND`。请限制可访问范围。部署到站点根路径，反向代理须转发 `/api/` 并保留 Cookie。
+- 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
+- 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
+
+## 开发中心配置
+
+按需在 `.env` 填写以下变量，修改后重新执行服务端版启动命令。服务地址需从容器内可达，包含部署的子路径，末尾不加 `/api`。页面中的「已配置」表示凭证齐全，实际访问结果以相应列表为准。
+
+| 服务 | 服务端变量 | 项目中填写 | 支持操作 |
+| --- | --- | --- | --- |
+| GitLab | `GITLAB_URL`、`GITLAB_TOKEN` | 数字项目 ID | 默认分支最近 15 条提交、最近 15 条打开的 MR、原页面跳转 |
+| Jenkins | `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN` | 任务名或文件夹路径，如 `team/service` | 最近 20 条构建、状态、耗时、增量控制台日志 |
+| DevAgent | `DEVAGENT_URL`、`DEVAGENT_KEY` | 与同一 Jenkins 任务对应的 `projectKey` 和 `jobKey` | 手动发起构建诊断、跟踪任务并展示报告 |
+
+GitLab 和 Jenkins 使用仅具有所需项目读取权限的令牌。开发中心不会触发构建或发布。构建列表有运行中记录时每 8 秒刷新一次，日志按 Jenkins 返回的偏移量每 2 秒增量读取，保留末尾 25 万字符。单次远端响应上限为 8 MiB，超限请在源系统查看。日志可能含敏感数据，请谨慎分享。
+
+DevAgent 适配 v0.28.0 的 `X-DevAgent-Key` 鉴权和 `/api/diagnoses` 接口。失败或不稳定的构建可在确认后发起诊断，工作台仅提交项目键、任务键和构建号。DevAgent 按自身配置访问日志和模型。已有任务的同一构建复用已关联的任务号，每 3 秒更新至结束。更换 Jenkins 路径或诊断映射会清除项目下旧的诊断关联，远端报告保留。
+
+## 已有 MySQL 或内网离线部署
+
+可从 GitHub Actions 下载 `devdeck-server` 产物并解压，使用 Java 21 运行其中的 `devdeck.jar`。先在 MySQL 建立专用空库和用户，授权其在该库内执行迁移与读写。通过进程环境注入 `DB_URL`、`DB_USER`、`DB_PASSWORD`、`DECK_USER`、`DECK_PASSWORD` 和所需集成变量。JAR 不会自动读取 Compose 的 `.env` 文件。
+
+```sh
+export DB_URL='jdbc:mysql://127.0.0.1:3306/devdeck?connectionTimeZone=UTC&characterEncoding=UTF-8'
+export DB_USER=devdeck
+java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
+```
+
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.2.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -26,7 +81,7 @@
 
 ## 本地开发
 
-建议使用 Node.js 24 和 npm。
+建议使用 Node.js 24 和 npm。以下命令启动本地版。
 
 ```sh
 npm ci
@@ -44,7 +99,9 @@ npm run test:e2e
 
 如有本地 Chromium，可设置 `CHROMIUM_PATH` 指向其可执行文件。端到端测试使用临时浏览器上下文和模拟目标地址。
 
-## 内网部署
+服务端单元与集成测试使用 JDK 21、Maven 3.9 和 H2，可执行 `mvn -f server/pom.xml test`。完整服务端构建使用 `Dockerfile.server`。GitHub Actions 以 `compose.server.yaml` 配合 `tests/compose.simulated.yaml` 启动隔离的 MySQL 和模拟上游，再运行 `tests/server.mjs`。此测试会修改测试账号的随手记和项目，请勿指向生产环境。
+
+## 本地版部署
 
 ### Docker Compose
 
@@ -62,7 +119,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.1.0
+docker save -o devdeck.tar devdeck:0.2.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：
@@ -72,7 +129,7 @@ docker load -i devdeck.tar
 docker compose up -d --no-build
 ```
 
-## 数据与边界
+## 本地版数据与边界
 
 - 预置应用仅提供导航模板，未绑定实际内网服务。没有登录、跨设备同步、GitLab / Jenkins API、发布操作或 AI 调用。
 - 配置和个人内容保存在当前站点的 localStorage。换浏览器、换域名、协议或端口时，请先导出备份，再从新站点导入。只导入可信文件，导入会替换现有记录。

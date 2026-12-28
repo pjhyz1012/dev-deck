@@ -2,7 +2,10 @@ FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY . .
+COPY index.html vite.config.ts tsconfig.json ./
+COPY src ./src
+COPY public ./public
+COPY tests ./tests
 RUN npm test && npm run build
 
 FROM nginx:stable-alpine

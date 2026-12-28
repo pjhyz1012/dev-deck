@@ -1,0 +1,47 @@
+// Deterministic upstream simulation for the isolated Compose browser test.
+import { createServer } from 'node:http'
+createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://fixture')
+  const path = url.pathname
+  function json(data, status = 200) {
+    res.writeHead(status, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(data))
+  }
+  if (path === '/api/v4/projects/42/repository/commits') {
+    return json([
+      { short_id: 'abc123', title: 'fix workflow', author_name: 'test', committed_date: '2026-01-01' },
+    ])
+  }
+  if (path === '/api/v4/projects/42/merge_requests') {
+    return json([
+      { iid: 11, title: 'review workspace', author: { name: 'test' }, updated_at: '2026-01-02' },
+    ])
+  }
+  if (path === '/job/team/job/sample/api/json') {
+    return json({
+      builds: [{ number: 7, result: 'FAILURE', timestamp: 1700000000000, duration: 91000 }],
+    })
+  }
+  if (path === '/job/team/job/sample/7/logText/progressiveText') {
+    const first = url.searchParams.get('start') === '0'
+    res.writeHead(200, { 'X-Text-Size': first ? '6' : '12', 'X-More-Data': String(first) })
+    return res.end(first ? '开始' : '结束')
+  }
+  if (path === '/api/diagnoses' && req.method === 'POST') {
+    let text = ''
+    for await (const chunk of req) text += chunk
+    const data = JSON.parse(text)
+    if (data.projectKey === 'foo' && data.jobKey === 'bar' && data.buildNumber === 7)
+      return json({ taskId: 701, status: 'PENDING' }, 202)
+  }
+  if (path === '/api/diagnoses/701') {
+    return json({
+      projectKey: 'foo',
+      jobKey: 'bar',
+      buildNumber: 7,
+      report: '构建失败分析测试报告',
+      status: 'SUCCEEDED',
+    })
+  }
+  json({}, 404)
+}).listen(8288, process.env.FIXTURE_BIND || '127.0.0.1')

@@ -1,11 +1,11 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.5.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.6.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、环境管理、API 调试、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
-| 本地版 | 无登录，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
+| 服务端版 | 个人登录、MySQL、开发中心、环境管理、API 调试、日志中心、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 本地版 | 无登录，支持本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
 
@@ -80,6 +80,35 @@ docker compose -f compose.server.yaml up -d --build --wait
 
 「版本对比」默认比较 TEST 与 PROD，可改为其他两列。按服务名对齐，分别比较版本号和 Git 提交号。短号仅匹配前缀、字段缺失和环境未登记会单独标注。「仅看差异」只保留有明确版本或提交差异的行。升级前请备份 MySQL，首次启动服务端时 Flyway 自动创建环境表。
 
+## 日志中心
+
+本地版和服务端版均可使用「本地导入」。粘贴日志或选择 UTF-8 文件，最多 2 MiB、5000 条事件。支持普通文本、常见 Java 堆栈和每行一个对象的 JSON 日志，例如：
+
+```jsonl
+{"timestamp":"2026-12-28T10:12:01+08:00","service":"gateway","traceId":"ord-42","level":"INFO","message":"收到订单请求"}
+{"timestamp":"2026-12-28T10:12:02+08:00","service":"orders","traceId":"ord-42","level":"ERROR","message":"订单回调失败","stack_trace":"java.lang.IllegalStateException: callback\nCaused by: java.net.SocketTimeoutException: Read timed out\n  at shop.Order.send(Order.java:81)"}
+```
+
+- 在结果中按服务、级别和关键词筛选。点击「查看链路」会从本次结果提取相同 TraceId 的事件，按时间排列。时间缺失时保留原顺序。可识别 traceId、trace_id、trace.id、X-B3-TraceId 和常见 W3C traceparent 文本。链路只反映已采集和匹配的日志，不推断调用关系。Java 堆栈展示最后一个 Caused by 及其首个栈帧，实际根因需人工核实。
+- 日志正文不自动写入数据库或备份，离开日志中心或切换项目会清空结果。预览会尝试遮盖常见凭据，原文仍可能含敏感信息。服务端版点「交给 AI 分析」将选中事件的解析内容带入助手草稿（最多 6000 字符），草稿会留在助手会话中。请人工核对后再确认发送。
+- 「记录排查」仅预填环境和 TraceId。标题、排查过程和方案由用户填写，可编辑、标记已解决、搜索和删除。最多 100 条，明文存入个人工作台及其备份。删除项目后可在「全部项目」中查找和清理历史记录。
+
+### 可选的 Loki 在线查询（服务端版）
+
+未配置时只开放本地导入。先在开发中心创建项目，在「日志中心 → 如何接入在线日志？」中复制项目 ID。服务端 `.env` 示例：
+
+```dotenv
+LOKI_URL=https://logs.example.internal
+LOKI_TOKEN=
+LOKI_SOURCES=11111111-1111-1111-1111-111111111111:TEST=shop,11111111-1111-1111-1111-111111111111:PROD=shop
+```
+
+替换示例 ID 和域名后执行 `docker compose -f compose.server.yaml up -d --build --wait`。LOKI_URL 为基础地址，不含查询串或认证信息。可填写只读 Bearer 令牌。多租户或其他认证方式请使用内网只读网关固定租户及权限。不要将含有凭据的配置提交到仓库。
+
+每项映射格式为「项目 UUID:环境=project 标签值」，环境支持 DEV、TEST、UAT、PROD。上例允许该项目查询 `{project="shop",environment="TEST"}` 和对应 PROD 标签下的所有服务，请按授权边界配置。服务名优先读取 service_name、service、app 标签。环境管理中的外部日志链接不参与授权。
+
+服务端调用 Loki 的 `/loki/api/v1/query_range`。时间范围为最近 15 分钟、1 小时、6 小时或 24 小时。在线关键词按正文区分大小写匹配，最多 128 字符，可能出现在 Loki 或网关的访问日志中，请勿输入密码。只显示最近 500 条，单条最多 65536 字符、上游响应最多 8 MiB。按 TraceId 重新查询会替换原关键词，在当前项目、环境和时间范围内重新搜索。建议采集时将异常堆栈合并为单条事件，并将 TraceId 写入正文。
+
 ## API 调试（服务端版）
 
 先在「环境管理」中为同一服务登记各环境的基础地址。手动登记也可以使用。管理员通过服务端环境变量分别控制读取与写入，默认全部关闭。示例中的地址请替换为允许调试的实际服务地址，保留服务上下文路径，末尾不带斜杠。
@@ -134,7 +163,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.5.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.6.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -200,7 +229,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.5.0
+docker save -o devdeck.tar devdeck:0.6.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

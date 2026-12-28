@@ -27,6 +27,7 @@ class IntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     static HttpServer stub;
+    static final String LOG_ID = "11111111-1111-1111-1111-111111111111";
     static AtomicInteger submitted = new AtomicInteger();
 
     @DynamicPropertySource
@@ -37,6 +38,17 @@ class IntegrationTest {
             String query=exchange.getRequestURI().getQuery();
             var headers=exchange.getRequestHeaders();
             String data=null;
+            if (path.equals("/loki/api/v1/query_range") && "Bearer log-read".equals(headers.getFirst("Authorization"))
+                    && query.contains("direction=backward&limit=501&start=")
+                    && query.contains("&end=") && query.endsWith("&query={project=\"shop\",environment=\"TEST\"} |= \"a\\\"b\"")) {
+                data="""
+                    {"status":"success","data":{"resultType":"streams","result":[
+                    {"stream":{"project":"shop","environment":"TEST","service":"gateway","private":"hidden"},
+                     "values":[["1800000000000000001","start"]]},
+                    {"stream":{"project":"shop","environment":"TEST","service_name":"orders"},
+                     "values":[["1800000000000000002","end"]]}]}}
+                    """;
+            }
             if (path.equals("/orders/echo") && "n=3".equals(query) && headers.getFirst("Cookie")==null
                     && "app".equals(headers.getFirst("X-Source"))) {
                 exchange.getResponseHeaders().set("Set-Cookie","sid=fixture");
@@ -109,6 +121,9 @@ class IntegrationTest {
         stub.start();
         for(String type:new String[]{"gitlab","jenkins","agent"})
             registry.add("deck."+type+"-url",()->"http://127.0.0.1:"+stub.getAddress().getPort());
+        registry.add("deck.loki-url",IntegrationTest::base);
+        registry.add("deck.loki-token",()->"log-read");
+        registry.add("deck.loki-sources",()->LOG_ID+":TEST=shop");
         registry.add("deck.api-bases",()->base()+"/orders,"+base()+"/release");
         registry.add("deck.api-write-bases",()->base()+"/orders");
         registry.add("deck.service-bases",()->base()+"/orders,"+base()+"/moved");
@@ -121,6 +136,30 @@ class IntegrationTest {
         registry.add("deck.agent-key",()->"test-key");
     }
     @AfterAll static void close(){stub.stop(0);}
+
+    @Test void logsAreScopedAndBounded(@Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        db.update("INSERT INTO deck_project(id,owner_id,name,gitlab_id,job_path,agent_project,agent_job,revision) VALUES(?,?,?,?,?,?,?,1)",
+                LOG_ID,"logs-owner","logs","","","","");
+        var actor=user("logs-owner");
+        String path="/api/projects/"+LOG_ID+"/logs";
+        String input=json.writeValueAsString(new Logs.Query("TEST",60,"a\"b"));
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).with(user("other"))).andExpect(status().isNotFound());
+        mvc.perform(get(path).with(actor)).andExpect(content().json("[\"TEST\"]"));
+        mvc.perform(post(path).with(actor).contentType("application/json").content(input))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).with(user("other")).with(csrf()).contentType("application/json").content(input))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(input.replace("TEST","PROD")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(input.replace("60","600")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(input))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lines[0].service").value("orders"))
+                .andExpect(jsonPath("$.lines[1].service").value("gateway"))
+                .andExpect(jsonPath("$.lines[1].private").doesNotExist())
+                .andExpect(jsonPath("$.limited").value(false));
+    }
 
     @Test void assistantOffByDefault(@Autowired Remote remote) {
         var assistant = new Assistant(remote, "", "", "");

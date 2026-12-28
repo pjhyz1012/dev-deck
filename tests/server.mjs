@@ -43,6 +43,19 @@ try {
   await page.reload()
   await btn('开发中心').click()
   if (process.env.SIMULATED_UPSTREAM === 'true') {
+    await btn('日志中心').click()
+    await label('本地日志').fill('ERROR traceId=ord-42 fixture-raw-text')
+    await btn('解析日志').click()
+    await btn('记录排查').click()
+    await label('问题标题').fill('回调异常')
+    const savedRecord = page.waitForResponse(
+      (r) => r.url() === origin + 'api/workspace' && r.request().method() === 'PUT',
+    )
+    await btn('保存记录').click()
+    assert.equal((await savedRecord).status(), 200)
+    const logSnapshot = await (await page.request.get(origin + 'api/workspace')).json()
+    assert.equal(logSnapshot.data.incidents[0].trace, 'ord-42')
+    assert.doesNotMatch(JSON.stringify(logSnapshot), /fixture-raw-text/)
     await btn('环境管理').click()
     await btn('添加服务').click()
     await label('服务名称').fill('订单服务')

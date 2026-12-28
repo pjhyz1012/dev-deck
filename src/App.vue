@@ -2,6 +2,7 @@
 import { nextTick, computed, ref, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 import {
   LayoutDashboard,
+  Logs,
   Send,
   Server,
   Sparkles,
@@ -64,6 +65,7 @@ import Overview from './components/Overview.vue'
 import Assistant from './components/Assistant.vue'
 import { newSession, mask } from './assistant'
 import { debugSession } from './request'
+import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
 import Projects from './components/Projects.vue'
@@ -83,6 +85,7 @@ const pages = {
   projects: { name: '开发中心', icon: GitBranch },
   environments: { name: '环境管理', icon: Server },
   debug: { name: 'API 调试', icon: Send },
+  logs: { name: '日志中心', icon: Logs },
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
   tasks: { name: '我的待办', icon: SquareCheckBig },
@@ -99,12 +102,16 @@ const dev = useDevelopment(
 )
 const debug = ref(debugSession())
 const ai = ref(newSession())
-function askAboutResponse(excerpt: string) {
+function askAboutResponse(excerpt: string, logs = false) {
   const session = newSession()
   session.active = true
-  session.draft.question = '根据接口响应分析可能的原因和下一步验证方法。'
+  session.draft.question = logs
+    ? '请根据日志区分异常现象与可能的根因，列出证据、验证步骤和修复建议。'
+    : '根据接口响应分析可能的原因和下一步验证方法。'
   session.draft.context = mask(excerpt).slice(0, 6000)
-  session.draft.hint = '仅附上状态码和响应片段。请在发送前移除敏感信息。'
+  session.draft.hint = logs
+    ? '仅附所选日志片段。请在发送前移除敏感信息。'
+    : '仅附上状态码和响应片段。请在发送前移除敏感信息。'
   ai.value = session
   dialog.value = 'assistant'
 }
@@ -415,6 +422,14 @@ function resetLayout() {
         <div v-if="warning" role="alert" class="warning">
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
+        <LogCenter
+          v-if="page === 'logs'"
+          :key="dev.selected"
+          :dev="dev"
+          :workspace="d"
+          @analyze="askAboutResponse($event, true)"
+          @message="toast"
+        />
         <ApiCenter
           v-if="serverMode && page === 'debug'"
           :key="dev.selected"

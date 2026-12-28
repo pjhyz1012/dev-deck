@@ -1,3 +1,4 @@
+import { validIncident, type Incident } from './logs.ts'
 import { validFavorite, type Favorite } from './request.ts'
 export const environments = ['默认', 'DEV', 'TEST', 'UAT', 'PROD'] as const
 export type Env = (typeof environments)[number]
@@ -51,6 +52,7 @@ export interface Workspace {
   note: string
   layout: Panel[]
   hidden: Panel[]
+  incidents?: Incident[]
   requests?: Favorite[]
   hideActivity?: boolean
   recent: string[]
@@ -129,6 +131,11 @@ export function restore(json: string, toolIds: string[]): Workspace {
     !Object.hasOwn(themes, data.theme) ||
     typeof data.note !== 'string' ||
     (data.hideActivity !== undefined && typeof data.hideActivity !== 'boolean') ||
+    (data.incidents !== undefined &&
+      (!Array.isArray(data.incidents) ||
+        data.incidents.length > 100 ||
+        !data.incidents.every(validIncident) ||
+        new Set(data.incidents.map((item) => item.id)).size !== data.incidents.length)) ||
     (data.requests !== undefined &&
       (!Array.isArray(data.requests) ||
         data.requests.length > 50 ||

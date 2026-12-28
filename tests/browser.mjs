@@ -25,6 +25,19 @@ try {
     await page.keyboard.press('Enter')
   }
   await page.goto(homepage)
+  await btn('日志中心').click()
+  await page.locator('input[type=file][accept*=".log"]').setInputFiles({
+    name: 'demo.log',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      'INFO traceId=ab start\nERROR traceId=ab bad\nCaused by: java.io.IOException: offline',
+    ),
+  })
+  await btn('查看链路').click()
+  await page.getByText(/链路时间线 · 2/).waitFor()
+  assert.equal(await btn('交给 AI 分析').count(), 0)
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /IOException/)
+  await btn('工作首页').click()
   await btn('GitLab').click()
   await page.getByLabel('DEV', { exact: true }).fill('javascript:alert(1)')
   await btn('保存应用').click()

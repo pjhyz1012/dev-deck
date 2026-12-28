@@ -104,6 +104,7 @@ try {
       }),
     )
     .filter((e) => e.id !== 'e32')
+  const logCalls = []
   const debugCalls = []
   const savedWorkspaces = []
   const sent = []
@@ -120,6 +121,30 @@ try {
     if (path === 'workspace' && req.method() === 'PUT') {
       savedWorkspaces.push(req.postDataJSON())
       return route.fulfill({ json: { revision: savedWorkspaces.length + 1 } })
+    }
+    if (path === 'projects/p0/logs') {
+      if (req.method() === 'GET') return route.fulfill({ json: ['TEST', 'PROD'] })
+      logCalls.push(req.postDataJSON())
+      const lines = [
+        {
+          service: 'orders',
+          nanos: '1798423200517000000',
+          text: JSON.stringify({
+            traceId: 'tr-1024',
+            level: 'ERROR',
+            message: '订单回调超时 token=demo-private',
+            stack_trace:
+              'java.lang.IllegalStateException: callback\nCaused by: java.net.SocketTimeoutException: Read timed out\n  at shop.Order.send(Order.java:81)',
+          }),
+        },
+        {
+          service: 'gateway',
+          nanos: '1798423200501000000',
+          text: 'WARN traceId=tr-10245 请求超过 500 ms',
+        },
+        { service: 'gateway', nanos: '1798423200115000000', text: 'INFO traceId=tr-1024 收到订单请求' },
+      ]
+      return route.fulfill({ json: { lines, limited: false } })
     }
     if (path === 'projects/p0/debug')
       return route.fulfill({
@@ -218,7 +243,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-050-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-060-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -402,6 +427,49 @@ try {
   assert.equal(await field('请求路径').inputValue(), '/v1/orders/{{orderId}}')
   assert.ok(savedWorkspaces.some((snapshot) => snapshot.data.requests?.length === 1))
   assert.doesNotMatch(JSON.stringify(savedWorkspaces), /private-demo|prod-demo|hide-me/)
+  await btn('日志中心').click()
+  await btn('查询日志').click()
+  await p.getByText('java.net.SocketTimeoutException: Read timed out', { exact: true }).waitFor()
+  assert.deepEqual(logCalls[0], { stage: 'TEST', minutes: 60, keyword: '' })
+  assert.doesNotMatch(await p.locator('main').innerText(), /demo-private/)
+  await shot('Logs')
+  await btn('查看原文').click()
+  assert.match(await p.locator('main').innerText(), /demo-private/)
+  await btn('查看解析').click()
+  await checkWidths('logs')
+  await field('筛选日志').fill('回调')
+  assert.equal(await p.locator('.event').count(), 1)
+  await p.locator('.event mark').getByText('回调').waitFor()
+  const prior = sent.length
+  await btn('交给 AI 分析').click()
+  assert.match(await context.inputValue(), /SocketTimeoutException/)
+  assert.doesNotMatch(await context.inputValue(), /demo-private/)
+  assert.equal(sent.length, prior)
+  await btn('关闭').click()
+  await btn('查看链路').click()
+  assert.equal(await p.locator('.event').count(), 2)
+  assert.match(await p.locator('.event').first().innerText(), /收到订单请求/)
+  await btn('按 TraceId 重新查询').click()
+  await p.getByText(/链路时间线 · 2/).waitFor()
+  assert.equal(logCalls[1].keyword, 'tr-1024')
+  await btn('记录排查').click()
+  assert.equal(await field('TraceId').inputValue(), 'tr-1024')
+  await field('问题标题').fill('订单回调异常')
+  await field('解决方案').fill('调整连接池并回归')
+  await p.getByLabel(/标记已解决/).check()
+  await btn('保存记录').click()
+  await btn('排查记录 (1)').click()
+  await p.getByText('订单回调异常').waitFor()
+  await checkWidths('records')
+  await btn('日志检索').click()
+  await field('日志环境').selectOption('PROD')
+  assert.equal(await p.locator('.event').count(), 0)
+  await btn('查询日志').click()
+  await btn('查看链路').waitFor()
+  assert.equal(logCalls.at(-1).stage, 'PROD')
+  await p.waitForTimeout(500)
+  assert.equal(savedWorkspaces.at(-1).data.incidents[0].trace, 'tr-1024')
+  assert.doesNotMatch(JSON.stringify(savedWorkspaces), /demo-private|SocketTimeoutException/)
   await btn('应用导航').click()
   await shot('Apps')
   await btn('列表视图').click()

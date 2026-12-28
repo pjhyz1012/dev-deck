@@ -10,6 +10,7 @@ const fields = {
   releases: '发布计划',
   incidents: '排查记录',
   requests: '请求收藏',
+  scripts: '运维脚本',
   note: '随手记字数',
 }
 </script>

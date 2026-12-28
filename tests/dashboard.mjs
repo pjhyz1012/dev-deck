@@ -130,6 +130,20 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if(path==='ops/sources')return route.fulfill({json:[
+      {id:'test',kind:'mysql',label:'订单服务 · TEST',prefix:''},
+      {id:'uat',kind:'mysql',label:'订单服务 · UAT',prefix:''},
+      {id:'cache',kind:'redis',label:'缓存 · TEST',prefix:'orders:'}
+    ]})
+    if(path==='ops/mysql/query')return route.fulfill({json:req.postDataJSON().explain?
+      {columns:['id','select_type','table','type','rows','Extra'],rows:[['1','SIMPLE','orders','ALL','2510','Using filesort']],elapsed:9,truncated:false}:
+      {columns:['order_id','channel','amount','status'],rows:[['239681','Web','68.00','已完成'],['239682','App','268.00','待支付'],['239683','Web','58.00','待发货']],elapsed:16,truncated:false}})
+    if(path==='ops/mysql/table')return route.fulfill({json:[
+      {kind:'字段',name:'id',attributes:{COLUMN_TYPE:'bigint'}},
+      {kind:'字段',name:'total',attributes:{COLUMN_TYPE:req.postDataJSON().source==='test'?'decimal(10,2)':'decimal(15,2)'}}
+    ]})
+    if(path==='ops/redis')return route.fulfill({json:{type:'string',ttl:30,size:9,value:'demo-only',limited:false}})
+    if(path==='projects/p0/debug/api1/check')return route.fulfill({json:{status:200,elapsed:87,bytes:32}})
     if (path === 'projects/p0/changes/merges/124')
       return route.fulfill({
         json: {
@@ -360,7 +374,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-110-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-120-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -378,6 +392,43 @@ try {
   await btn('查看构建 #248 日志').waitFor()
   await p.getByText('82%', { exact: true }).waitFor()
   await shot('Home')
+  await btn('数据与运维').click()
+  const sqlInput=p.getByRole('textbox',{name:'只读 SQL'})
+  await sqlInput.click()
+  await p.keyboard.insertText('SELECT order_id, channel, amount, status FROM orders ORDER BY order_id DESC LIMIT 10')
+  await btn('运行查询').click()
+  await p.getByText('239681').waitFor()
+  await checkWidths('sql')
+  await shot('Operations')
+  const csv=p.waitForEvent('download')
+  await btn('导出 CSV').click()
+  assert.equal((await csv).suggestedFilename(),'devdeck-results.csv')
+  await btn('执行计划').click()
+  await p.getByText(/全表扫描/).waitFor()
+  await btn('表结构对比').click()
+  await p.getByLabel('基准表').fill('orders')
+  await btn('比较结构').click()
+  await p.getByText(/1 项差异/).waitFor()
+  await checkWidths('schema')
+  await btn('Redis 查询').click()
+  await p.getByLabel('完整键名').fill('orders:1')
+  await btn('读取键').click()
+  await p.getByText('demo-only').waitFor()
+  await checkWidths('redis')
+  await btn('连通性').click()
+  await btn('检查连通性').click()
+  await p.getByText('HTTP 200',{exact:true}).waitFor()
+  await checkWidths('reachability')
+  await btn('MySQL 查询').click()
+  await btn('存入脚本库').click()
+  await p.getByLabel('脚本名称').fill('查询最近订单')
+  await btn('保存脚本').click()
+  await checkWidths('scripts')
+  await btn('载入查询').click()
+  await sqlInput.waitFor()
+  assert.match(await sqlInput.innerText(),/order_id/)
+  assert.equal(await btn('导出 CSV').count(),0)
+  await btn('工作首页').click()
   await btn('自定义布局').click()
   await btn('开发调试').click()
   await checkWidths('editor')

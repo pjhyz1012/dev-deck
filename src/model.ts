@@ -1,6 +1,7 @@
 import { validPlans, type Plan } from './releases.ts'
 import { validLibrary, type Article } from './knowledge.ts'
 import { validIncident, type Incident } from './logs.ts'
+import { validScripts, type Snippet } from './operations.ts'
 import { validFavorite, type Favorite } from './request.ts'
 export const environments = ['默认', 'DEV', 'TEST', 'UAT', 'PROD'] as const
 export type Env = (typeof environments)[number]
@@ -23,6 +24,7 @@ export const shortcuts = {
   knowledge: '知识库',
   logs: '日志中心',
   inbox: '消息中心',
+  ops: '数据与运维',
   reports: '工作报告',
   projects: '开发中心',
   debug: 'API 调试',
@@ -95,6 +97,7 @@ export interface Workspace {
   releases?: Plan[]
   knowledge?: Article[]
   incidents?: Incident[]
+  scripts?: Snippet[]
   requests?: Favorite[]
   hideActivity?: boolean
   activityAt?: number
@@ -188,6 +191,7 @@ export function restore(json: string, toolIds: string[]): Workspace {
         data.incidents.length > 100 ||
         !data.incidents.every(validIncident) ||
         new Set(data.incidents.map((item) => item.id)).size !== data.incidents.length)) ||
+    (data.scripts !== undefined && !validScripts(data.scripts)) ||
     (data.requests !== undefined &&
       (!Array.isArray(data.requests) ||
         data.requests.length > 50 ||

@@ -16,7 +16,7 @@ services:
       retries: 24
     restart: unless-stopped
   server:
-    image: devdeck-server:1.1.0
+    image: devdeck-server:1.2.0
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -50,6 +50,7 @@ services:
       GITLAB_REVIEWER: ${GITLAB_REVIEWER:-}
       WECOM_WEBHOOK: ${WECOM_WEBHOOK:-}
       DINGTALK_WEBHOOK: ${DINGTALK_WEBHOOK:-}
+      OPS_SOURCES: ${OPS_SOURCES:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q UP"]
       interval: 5s

@@ -91,6 +91,15 @@ class ApiDebug {
             ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(input.body(),UTF_8)).build();
     }
 
+    record Probe(long revision,String path,boolean confirmed) {}
+    record Status(int status,long elapsed,int bytes) {}
+
+    @PostMapping("/{id}/check")
+    Status check(Principal user,@PathVariable String projectId,@PathVariable String id,@RequestBody Probe input) {
+        var result=execute(user,projectId,id,new Request(input.revision(),"GET",input.path(),Map.of(),"",input.confirmed()));
+        return new Status(result.status(),result.elapsed(),result.bytes());
+    }
+
     @PostMapping("/{id}")
     Result execute(Principal user, @PathVariable String projectId, @PathVariable String id, @RequestBody Request input) {
         Target target = targets(user,projectId).stream().filter(t -> t.id().equals(id)).findFirst()

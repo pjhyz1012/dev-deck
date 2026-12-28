@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.1.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.2.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -46,7 +46,9 @@ docker compose -f compose.server.yaml ps
 - 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目、环境、检查记录和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
 - 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
 
-## v1.1 升级与验收
+## v1.2 升级与验收
+
+从 v1.1 升级无需新增数据库迁移。数据源默认关闭，旧工作台可直接使用脚本库。
 
 已有 Compose 部署请在原项目目录操作，保留原有的环境文件、数据库卷、项目名和账号名。先备份数据库与配置，再更新代码。以下示例适用于本仓库默认的 MySQL 容器，导出的 SQL 含内网数据，需妥善保管并转存到受控备份位置。
 
@@ -71,7 +73,7 @@ docker compose -f compose.server.yaml ps
 
 ### 工作台 JSON 与恢复点
 
-「个人设置 → 导出备份」生成明文 JSON，覆盖个人配置、首页布局、应用、待办、随手记、知识库、发布计划、排查记录和请求收藏。项目、服务环境、诊断关联、站内消息、恢复点、集成配置和凭证需另行备份。
+「个人设置 → 导出备份」生成明文 JSON，覆盖个人配置、首页布局、应用、待办、随手记、知识库、发布计划、排查记录、运维脚本和请求收藏。项目、服务环境、诊断关联、站内消息、恢复点、集成配置和凭证需另行备份。
 
 导入前会校验数据，显示当前与导入后的记录数量。确认替换时保存一个恢复点。选「恢复上次替换前的数据」可再次预览并确认。普通编辑不会更新恢复点，再次替换会覆盖上一个恢复点。服务端按账号和工作台版本保存，本地版保存在同一浏览器的站点存储中，清理站点数据也会清除恢复点。空间不足或发生版本冲突时，请先导出当前内容并刷新核对。
 
@@ -212,6 +214,25 @@ LOKI_SOURCES=11111111-1111-1111-1111-111111111111:TEST=shop,11111111-1111-1111-1
 
 服务端调用 Loki 的 `/loki/api/v1/query_range`。时间范围为最近 15 分钟、1 小时、6 小时或 24 小时。在线关键词按正文区分大小写匹配，最多 128 字符，可能出现在 Loki 或网关的访问日志中，请勿输入密码。只显示最近 500 条，单条最多 65536 字符、上游响应最多 8 MiB。按 TraceId 重新查询会替换原关键词，在当前项目、环境和时间范围内重新搜索。建议采集时将异常堆栈合并为单条事件，并将 TraceId 写入正文。
 
+## 数据与运维
+
+两种部署方式都支持个人脚本库。可保存、搜索、编辑、复制和下载 SQL、Shell、PowerShell、Python 脚本，最多 100 条。脚本以明文写入工作台和备份，勿保存令牌、密码或真实敏感数据。服务端版可将 SQL 载入查询编辑器，仍需手动运行。服务器不执行系统脚本。
+
+服务端版的「连通性」沿用当前项目的环境和 `API_BASES`。选定环境，填写相对路径，发起一次 GET。生产环境需要确认，不跟随重定向。结果展示状态码、耗时和响应大小，最近 8 次结果仅在当前页面保留。请选择无副作用的健康检查路径。
+
+### 可选的 MySQL 和 Redis 数据源
+
+`OPS_SOURCES` 为空时不连接业务库。配置后，同一实例的登录用户均可使用已配置的数据源。请只接入允许他们读取的数据，优先使用脱敏视图或只读副本。不要复用 DevDeck 自身的数据库账号。以下为服务端 `.env` 单行示例，按需保留对应条目，替换示例地址和密码后重新创建服务端容器。不要将实际配置提交到仓库。
+
+```dotenv
+OPS_SOURCES='[{"id":"orders","kind":"mysql","label":"订单测试库","host":"mysql.intra","port":3306,"database":"orders","user":"deck_reader","password":"REPLACE_MYSQL_PASSWORD"},{"id":"cache","kind":"redis","label":"订单缓存","host":"redis.intra","port":6379,"database":"0","user":"deck_cache_reader","password":"REPLACE_REDIS_PASSWORD","prefix":"orders:"}]'
+```
+
+- 最多 24 个数据源，`id` 唯一，`database` 填字符串。默认 `tls` 为 `verify`，请让 Java 信任内网 CA 并使用与证书匹配的主机名。隔离测试中 MySQL 可设 `required`（加密但不验证身份），Redis 可设 `off`（明文）。配置错误会阻止服务启动。
+- MySQL 仅向独立账号授予目标表或视图的 SELECT，禁止写入、FILE 和 EXECUTE 权限。应用使用只读事务，限制单条 SELECT 和常用函数，拒绝注释、多语句和锁定读取。应用侧检查不能替代数据库权限。普通查询外层限制行数，重名列请用 AS 指定唯一别名。MySQL 会话设置查询执行时间上限 5 秒。
+- 每次最多返回 200 行、100 列，每格最多保留 4096 个字符，结果内容合计约 51 万字符。CSV 和 JSON 只导出页面收到的结果，留意截断提示。查询结果不写入工作台备份。执行计划使用普通 EXPLAIN，提示全表扫描、临时表与文件排序。结构对比读取 MySQL 8.0.13+ 的字段和索引元数据，可跨数据源对比，不生成或执行 DDL。
+- Redis 必须设置非空 `prefix`，在服务端配置对应键范围的 ACL，例如 `~orders:*`。只查询完整键名，不提供批量扫描。按需授权 TYPE、TTL、STRLEN、GETRANGE、HLEN、HSTRLEN、HGET、LLEN、LINDEX、SCARD、SISMEMBER、ZCARD、ZSCORE。非零数据库还需 SELECT。字符串最多预览前 16 KiB，其他类型可指定单个字段、下标或成员，请避免查询超大列表元素。
+
 ## API 调试（服务端版）
 
 先在「环境管理」中为同一服务登记各环境的基础地址。手动登记也可以使用。管理员通过服务端环境变量分别控制读取与写入，默认全部关闭。示例中的地址请替换为允许调试的实际服务地址，保留服务上下文路径，末尾不带斜杠。
@@ -266,7 +287,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.1.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.2.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -332,7 +353,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.1.0
+docker save -o devdeck.tar devdeck:1.2.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

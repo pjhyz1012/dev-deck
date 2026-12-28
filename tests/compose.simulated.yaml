@@ -1,4 +1,29 @@
 services:
+  mysql:
+    volumes:
+      - ./tests/ops-mysql.sql:/docker-entrypoint-initdb.d/ops.sql:ro
+  cache:
+    image: redis:7.4-alpine
+    command: ["redis-server","--save","","--requirepass","cache-fixture-init"]
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=cache-fixture-init redis-cli ping | grep PONG"]
+      interval: 2s
+      timeout: 2s
+      retries: 12
+  cache-init:
+    image: redis:7.4-alpine
+    depends_on:
+      cache:
+        condition: service_healthy
+    environment:
+      REDISCLI_AUTH: cache-fixture-init
+    command:
+      - sh
+      - -ec
+      - |
+        redis-cli -h cache SET sample:hello cache-value
+        redis-cli -h cache HSET sample:order status ready
+        redis-cli -h cache ACL SETUSER fixture on '>ops-fixture-cache' '~sample:*' +type +ttl +strlen +getrange +hget +hstrlen +hlen '+client|setinfo'
   fixture:
     image: node:24-alpine
     environment:
@@ -7,7 +32,13 @@ services:
       - ./tests/upstream.mjs:/upstream.mjs:ro
     command: ["node", "/upstream.mjs"]
   server:
+    depends_on:
+      cache-init:
+        condition: service_completed_successfully
     environment:
+      OPS_SOURCES: >-
+        [{"id":"demo-db","kind":"mysql","label":"Sample","host":"mysql","port":3306,"database":"ops_sample","user":"fixture_reader","password":"ops-fixture-read-2026","tls":"required"},
+        {"id":"demo-cache","kind":"redis","label":"Test cache","host":"cache","port":6379,"database":"0","user":"fixture","password":"ops-fixture-cache","prefix":"sample:","tls":"off"}]
       GITLAB_URL: http://fixture:8288
       GITLAB_TOKEN: fixture
       GITLAB_REVIEWER: fixture

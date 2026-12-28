@@ -11,6 +11,7 @@ import {
 } from 'vue'
 import {
   LayoutDashboard,
+  Database,
   FileText,
   Rocket,
   Bell,
@@ -102,6 +103,7 @@ async function logout() {
     toast('退出失败，请刷新页面确认登录状态')
   }
 }
+const Operations = defineAsyncComponent(() => import('./components/Operations.vue'))
 const Knowledge = defineAsyncComponent(() => import('./components/Knowledge.vue'))
 const seed = ref<Article>()
 function capture(item: Incident) {
@@ -125,6 +127,7 @@ const pages = {
   releases: { name: '发布管理', icon: Rocket },
   environments: { name: '环境管理', icon: Server },
   debug: { name: 'API 调试', icon: Send },
+  ops: { name: '数据与运维', icon: Database },
   logs: { name: '日志中心', icon: Logs },
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
@@ -651,6 +654,14 @@ async function applyBackup() {
           @message="toast"
           @projects="go('projects')"
         />
+        <Operations
+          v-if="page === 'ops'"
+          :workspace="d"
+          :dev="dev"
+          :dark="dark"
+          @message="toast"
+          @setup="go('environments')"
+        />
         <LogCenter
           @capture="capture"
           ref="logCenter"
@@ -980,7 +991,8 @@ async function applyBackup() {
                 JSON 备份中。</template
               ><template v-else
                 >应用地址、待办、随手记和个人偏好仅保存在此浏览器。清除站点数据前请先备份。</template
-              >备份为明文 JSON，请妥善保管，不要填写账号密码或密钥。工具的输入和输出不会保存。
+              >备份为明文
+              JSON，请妥善保管，不要填写账号密码或密钥。运维脚本会随工作台备份，临时查询和结果不会保存。
             </p>
             <div class="row wrap">
               <button @click="backup"><Download />导出备份</button>

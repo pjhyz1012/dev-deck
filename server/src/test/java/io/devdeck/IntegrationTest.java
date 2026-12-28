@@ -347,6 +347,23 @@ class IntegrationTest {
                 ()->probe.check(base()+"/other","ACTUATOR"));
     }
 
+    @Test void operationsRequireSessionAndCsrf() throws Exception {
+        var actor=user("ops-owner");
+        String path="/api/ops/mysql/query";
+        String query="""
+            {"source":"missing","sql":"SELECT 1"}
+            """;
+        mvc.perform(get("/api/ops/sources")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ops/sources").with(actor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(path).with(actor).contentType("application/json").content(query))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json")
+                .content(query.replace("SELECT 1","DELETE FROM orders"))).andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(query))
+                .andExpect(status().isNotFound());
+    }
+
     @Test void apiDebugRoutesAndPermissions() throws Exception {
         var actor=user("api-owner");
         String project="""
@@ -370,6 +387,13 @@ class IntegrationTest {
         String input="""
             {"method":"GET","path":"/echo?n=3","headers":{"X-Source":"app"},"revision":1,"body":"","confirmed":false}
             """;
+        String probe="""
+            {"path":"/actuator/health","revision":1,"confirmed":false}
+            """;
+        mvc.perform(post(ids[1]+"/check").with(actor).with(csrf()).contentType("application/json").content(probe))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ids[0]+"/check").with(actor).with(csrf()).contentType("application/json").content(probe))
+                .andExpect(jsonPath("$.status").value(200)).andExpect(jsonPath("$.body").doesNotExist());
         mvc.perform(get(prefix+"/debug").with(actor)).andExpect(jsonPath("$.length()").value(2));
         mvc.perform(post(ids[0]).with(actor).contentType("application/json").content(input))
                 .andExpect(status().isForbidden());

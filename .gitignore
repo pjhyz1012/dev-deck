@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.local
+.env*
+*.log
+.DS_Store
+coverage/
+devdeck-*.json
+.vscode/
+.idea/
+
+*.tar

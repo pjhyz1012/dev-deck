@@ -1,0 +1,609 @@
+<script setup lang="ts">
+import { computed, ref, onMounted, onUnmounted, watchEffect } from 'vue'
+import {
+  LayoutDashboard,
+  LayoutGrid,
+  SquareCheckBig,
+  Wrench,
+  Settings2,
+  Search,
+  Plus,
+  PanelLeft,
+  Sun,
+  Moon,
+  SlidersHorizontal,
+  ChevronRight,
+  CalendarDays,
+  ArrowUpRight,
+  Star,
+  Pencil,
+  ArrowUp,
+  ArrowDown,
+  History,
+  Clock3,
+  Download,
+  Upload,
+  StickyNote,
+  Expand,
+  Trash2,
+  ShieldCheck,
+  Settings,
+} from '@lucide/vue'
+import { catalog, toolIds, isTool } from './catalog'
+import {
+  initial,
+  move,
+  uid,
+  panels,
+  themes,
+  restore,
+  environments,
+  type Shortcut,
+  type Env,
+  type Workspace,
+} from './model'
+import { useWorkspace } from './store'
+import AppLogo from './components/AppLogo.vue'
+import AppEditor from './components/AppEditor.vue'
+import ToolBox from './components/ToolBox.vue'
+import Palette from './components/Palette.vue'
+import Modal from './components/Modal.vue'
+import TaskList from './components/TaskList.vue'
+
+const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
+const pages = {
+  home: { name: '工作首页', icon: LayoutDashboard },
+  apps: { name: '应用导航', icon: LayoutGrid },
+  tools: { name: '开发工具', icon: Wrench },
+  tasks: { name: '我的待办', icon: SquareCheckBig },
+  note: { name: '随手记', icon: StickyNote },
+  settings: { name: '个人设置', icon: Settings },
+}
+type Page = keyof typeof pages
+const { data: d, warning } = useWorkspace()
+const page = ref<Page>('home')
+const box = ref<InstanceType<typeof ToolBox>>()
+const compact = ref(false)
+const menuOpen = ref(false)
+const dialog = ref<'' | 'search' | 'editor' | 'links' | 'layout' | 'import'>('')
+const editing = ref<Shortcut>()
+const chosen = ref<Shortcut>()
+const pending = ref<Workspace>()
+const now = ref(new Date())
+const greeting = computed(() => {
+  const h = now.value.getHours()
+  return h < 6 ? '夜深了' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
+})
+const date = computed(() =>
+  now.value.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  }),
+)
+const tasksLeft = computed(() => d.value.tasks.filter((t) => !t.done).length)
+const pinned = computed(() => d.value.apps.filter((a) => a.pinned))
+const favorites = computed(() => d.value.pins.filter(isTool))
+const visible = computed(() => d.value.layout.filter((p) => !d.value.hidden.includes(p)))
+const group = ref('')
+const search = ref('')
+const groups = computed(() => [...new Set(d.value.apps.map((a) => a.group))])
+const filtered = computed(() =>
+  d.value.apps.filter(
+    (a) =>
+      (!group.value || group.value === a.group) &&
+      a.name.toLowerCase().includes(search.value.trim().toLowerCase()),
+  ),
+)
+const dragging = ref('')
+const message = ref('')
+let timeout: number, interval: number
+function toast(msg: string) {
+  message.value = msg
+  clearTimeout(timeout)
+  timeout = window.setTimeout(() => (message.value = ''), 2600)
+}
+const darkSystem = window.matchMedia('(prefers-color-scheme: dark)')
+const prefersDark = ref(darkSystem.matches)
+function systemChange() {
+  prefersDark.value = darkSystem.matches
+}
+const dark = computed(() => d.value.theme === 'dark' || (d.value.theme === 'auto' && prefersDark.value))
+watchEffect(() => {
+  document.documentElement.classList.toggle('dark', dark.value)
+  document.title = pages[page.value].name + ' · DevDeck'
+})
+function keys(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    if (!dialog.value) {
+      dialog.value = 'search'
+      menuOpen.value = false
+    } else if (dialog.value === 'search') dialog.value = ''
+  }
+  if (e.key === 'Escape') menuOpen.value = false
+}
+onMounted(() => {
+  window.addEventListener('keydown', keys)
+  darkSystem.addEventListener('change', systemChange)
+  interval = window.setInterval(() => (now.value = new Date()), 15000)
+})
+onUnmounted(() => {
+  clearTimeout(timeout)
+  clearInterval(interval)
+  window.removeEventListener('keydown', keys)
+  darkSystem.removeEventListener('change', systemChange)
+})
+function go(key: Page) {
+  page.value = key
+  menuOpen.value = false
+  dialog.value = ''
+  if (key === 'tools') box.value?.open()
+  window.scrollTo(0, 0)
+}
+function toggleMenu() {
+  if (window.matchMedia('(max-width: 900px)').matches) menuOpen.value = !menuOpen.value
+  else compact.value = !compact.value
+}
+function toggle(list: string[], value: string) {
+  const index = list.indexOf(value)
+  if (index === -1) list.push(value)
+  else list.splice(index, 1)
+}
+function recent(id: string) {
+  d.value.recent = [id, ...d.value.recent.filter((v) => v !== id)].slice(0, 8)
+}
+function nameFor(id: string) {
+  return isTool(id) ? catalog[id].name : d.value.apps.find((a) => a.id === id)?.name
+}
+function edit(app?: Shortcut) {
+  editing.value = app || {
+    id: uid(),
+    name: '',
+    group: group.value || '自定义',
+    icon: '',
+    pinned: true,
+    urls: {},
+  }
+  dialog.value = 'editor'
+}
+function saveApp(app: Shortcut) {
+  const apps = d.value.apps
+  const i = apps.findIndex((a) => a.id === app.id)
+  if (i === -1) apps.unshift(app)
+  else apps[i] = app
+  group.value = search.value = dialog.value = ''
+  toast('已更新应用')
+}
+function removeApp() {
+  const id = editing.value!.id
+  d.value.apps = d.value.apps.filter((a) => a.id !== id)
+  d.value.recent = d.value.recent.filter((k) => k !== id)
+  group.value = dialog.value = ''
+}
+function drop(id: string) {
+  const list = d.value.apps
+  move(
+    list,
+    list.findIndex((a) => a.id === dragging.value),
+    list.findIndex((a) => a.id === id),
+  )
+  dragging.value = ''
+}
+function links(app: Shortcut) {
+  return environments.filter((env) => app.urls[env])
+}
+function launch(app: Shortcut, env: Env) {
+  window.open(app.urls[env], '_blank', 'noopener,noreferrer')
+  recent(app.id)
+  dialog.value = ''
+}
+function action(id: string, env?: Env, value?: string) {
+  dialog.value = ''
+  if (isTool(id)) {
+    go('tools')
+    box.value?.open(id, value)
+    return
+  }
+  const app = d.value.apps.find((a) => a.id === id)
+  if (!app) return
+  const list = links(app)
+  if (!list.length) {
+    edit(app)
+    return
+  }
+  if (env || list.length === 1) {
+    launch(app, env || list[0])
+    return
+  }
+  chosen.value = app
+  dialog.value = 'links'
+}
+function addTask(title: string) {
+  d.value.tasks.unshift({ id: uid(), title, done: false })
+  dialog.value = ''
+  toast('已添加待办')
+}
+function addNote(text: string) {
+  d.value.note = [d.value.note, text].filter(Boolean).join('\n')
+  dialog.value = ''
+  toast('已追加到随手记')
+}
+function backup() {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(d.value, null, 2)], { type: 'application/json' }),
+  )
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'devdeck-' + new Date().toISOString().slice(0, 10) + '.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+async function loadBackup(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    pending.value = restore(await file.text(), toolIds)
+    dialog.value = 'import'
+  } catch {
+    toast('备份无效，请检查文件内容和版本')
+  }
+}
+function applyBackup() {
+  d.value = pending.value!
+  group.value = search.value = ''
+  go('home')
+}
+function resetLayout() {
+  d.value.layout = initial().layout
+  d.value.hidden = []
+}
+</script>
+
+<template>
+  <div class="shell" :class="{ compact, menuOpen }">
+    <div class="mask" @click="menuOpen = false"></div>
+    <aside>
+      <button class="brand" aria-label="DevDeck 首页" @click="go('home')">
+        <img :src="deckLogo" alt="" /><b>DevDeck</b>
+      </button>
+      <nav>
+        <small>工作空间</small>
+        <template v-for="(p, key) in pages" :key="key">
+          <button
+            v-if="key !== 'settings'"
+            :title="p.name"
+            :class="{ selected: page === key }"
+            @click="go(key)"
+          >
+            <component :is="p.icon" /><span>{{ p.name }}</span
+            ><em v-if="key === 'tasks' && tasksLeft">{{ tasksLeft }}</em>
+          </button>
+        </template>
+        <template v-if="favorites.length">
+          <hr />
+          <small>常用工具</small>
+          <button
+            v-for="id in favorites.slice(0, 4)"
+            :key="id"
+            :title="catalog[id].name"
+            @click="action(id)"
+          >
+            <component :is="catalog[id].icon" /><span>{{ catalog[id].name }}</span>
+          </button>
+        </template>
+      </nav>
+      <div class="bottom">
+        <button :class="{ selected: page === 'settings' }" title="个人设置" @click="go('settings')">
+          <Settings /><span>个人设置</span>
+        </button>
+        <hr />
+        <button class="profile" @click="go('settings')">
+          <strong>{{ Array.from(d.name)[0] }}</strong><span>{{ d.name }}<small>本地工作空间</small></span
+          ><Settings2 />
+        </button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <div class="topbar">
+        <button class="icon" aria-label="切换侧栏" @click="toggleMenu"><PanelLeft /></button>
+        <b>{{ pages[page].name }}</b><i />
+        <button class="search" aria-label="打开快捷命令" @click="dialog = 'search'">
+          <Search /><span>搜索应用、工具或命令</span><i /><kbd>Ctrl K</kbd>
+        </button>
+        <button class="icon" aria-label="切换主题" @click="d.theme = dark ? 'light' : 'dark'">
+          <Sun v-if="dark" /><Moon v-else />
+        </button>
+        <button class="primary" @click="edit()"><Plus />添加应用</button>
+      </div>
+      <main>
+        <div v-if="warning" role="alert" class="warning">{{ warning }}</div>
+        <template v-if="page === 'home'">
+          <section class="hero">
+            <div class="row"><CalendarDays />{{ date }}</div>
+            <h1>{{ greeting }}，{{ d.name }}</h1>
+            <div class="stats row">
+              <button @click="go('tasks')">
+                <SquareCheckBig /><b>{{ tasksLeft }}</b
+                >项待办
+              </button>
+              <button @click="go('apps')">
+                <LayoutGrid /><b>{{ d.apps.length }}</b
+                >个应用
+              </button>
+              <button @click="go('tools')">
+                <Wrench /><b>{{ toolIds.length }}</b
+                >个工具
+              </button>
+            </div>
+            <button class="custom" title="自定义布局" aria-label="自定义布局" @click="dialog = 'layout'">
+              <SlidersHorizontal /><span>自定义布局</span>
+            </button>
+          </section>
+          <div class="dashboard">
+            <article class="panel" v-for="key in visible" :key="key" :class="'panel-' + key">
+              <header>
+                <h2>
+                  <component :is="key === 'history' ? History : pages[key].icon" />{{ panels[key]
+                  }}<em v-if="key === 'tasks'">{{ tasksLeft }}</em>
+                </h2>
+                <button
+                  v-if="key === 'history'"
+                  class="plain more"
+                  @click="d.recent = []"
+                  :disabled="!d.recent.length"
+                >
+                  <Trash2 />清空
+                </button>
+                <button
+                  v-else-if="key === 'note'"
+                  class="icon"
+                  aria-label="展开随手记"
+                  @click="go('note')"
+                >
+                  <Expand />
+                </button>
+                <button v-else class="plain more" @click="go(key)">全部<ChevronRight /></button>
+              </header>
+              <template v-if="key === 'apps'">
+                <div class="apps-grid">
+                  <button
+                    v-for="a in pinned"
+                    :key="a.id"
+                    class="app-btn"
+                    draggable="true"
+                    @dragstart="dragging = a.id"
+                    @dragend="dragging = ''"
+                    @dragover.prevent
+                    @drop.prevent="drop(a.id)"
+                    @click="action(a.id)"
+                    :title="links(a).length ? a.name : '配置 ' + a.name + ' 地址'"
+                  >
+                    <AppLogo :app="a" /><span>{{ a.name }}</span>
+                  </button>
+                </div>
+                <button class="empty plain" v-if="!pinned.length" @click="go('apps')">
+                  前往应用导航，收藏常用应用
+                </button>
+              </template>
+              <TaskList v-else-if="key === 'tasks'" :tasks="d.tasks" compact />
+              <template v-else-if="key === 'tools'">
+                <div class="tools-grid">
+                  <button class="tool-btn" v-for="id in favorites" :key="id" @click="action(id)">
+                    <span class="tile" :style="{ '--tone': catalog[id].color }"
+                      ><component :is="catalog[id].icon" /></span
+                    >{{ catalog[id].name }}
+                  </button>
+                </div>
+                <button class="empty plain" v-if="!favorites.length" @click="go('tools')">
+                  前往开发工具，收藏常用工具
+                </button>
+              </template>
+              <textarea
+                v-else-if="key === 'note'"
+                class="note"
+                aria-label="随手记"
+                v-model="d.note"
+                placeholder="记录临时想法、命令或备忘…"
+              />
+              <template v-else>
+                <div class="row wrap recents">
+                  <button v-for="id in d.recent" :key="id" @click="action(id)">
+                    <Clock3 />{{ nameFor(id) }}
+                  </button>
+                </div>
+                <p v-if="!d.recent.length" class="empty">打开过的应用和工具将显示在这里</p>
+              </template>
+            </article>
+          </div>
+        </template>
+
+        <section v-if="page === 'apps'" class="stack">
+          <div class="row wrap">
+            <select v-model="group" aria-label="应用分组">
+              <option value="">全部分组</option>
+              <option v-for="g in groups" :key="g">{{ g }}</option>
+            </select>
+            <input type="search" class="grow" placeholder="搜索应用名称" v-model="search" />
+          </div>
+          <p>首次使用请配置内网地址。拖动卡片可排序，星标应用会显示在首页。</p>
+          <div class="directory">
+            <article
+              class="panel stack"
+              v-for="a in filtered"
+              :key="a.id"
+              draggable="true"
+              @dragstart="dragging = a.id"
+              @dragend="dragging = ''"
+              @dragover.prevent
+              @drop.prevent="drop(a.id)"
+            >
+              <header>
+                <button class="plain grow" @click="action(a.id)">
+                  <AppLogo :app="a" /><span
+                    >{{ a.name }}<small>{{ a.group }}</small></span
+                  >
+                </button>
+                <button class="icon" :aria-label="'切换收藏 ' + a.name" @click="a.pinned = !a.pinned">
+                  <Star :class="{ gold: a.pinned }" />
+                </button>
+                <button class="icon" :aria-label="'编辑 ' + a.name" @click="edit(a)"><Pencil /></button>
+              </header>
+              <div class="row wrap">
+                <button
+                  v-for="env in links(a)"
+                  :key="env"
+                  :title="a.urls[env]"
+                  :class="{ prod: env === 'PROD' }"
+                  @click="launch(a, env)"
+                >
+                  {{ env }}<ArrowUpRight />
+                </button>
+                <button v-if="!links(a).length" class="plain more" @click="edit(a)">
+                  <Plus />配置地址
+                </button>
+              </div>
+            </article>
+          </div>
+          <p v-if="!filtered.length" class="empty">暂无匹配应用</p>
+        </section>
+        <ToolBox
+          v-show="page === 'tools'"
+          ref="box"
+          :pins="d.pins"
+          @recent="recent"
+          @toggle="toggle(d.pins, $event)"
+          @message="toast"
+        />
+        <article v-if="page === 'tasks'" class="panel"><TaskList :tasks="d.tasks" /></article>
+        <article v-if="page === 'note'" class="panel stack">
+          <header>
+            <h2>随手记</h2>
+            <p>自动保存到本浏览器</p>
+          </header>
+          <textarea
+            class="note full"
+            aria-label="随手记"
+            v-model="d.note"
+            placeholder="记录临时想法、命令或备忘…"
+          />
+        </article>
+        <article v-if="page === 'settings'" class="panel stack settings">
+          <h2>个人偏好</h2>
+          <label
+            >显示名称<input
+              :value="d.name"
+              maxlength="24"
+              @change="
+                (e) => {
+                  const field = e.target as HTMLInputElement
+                  d.name = field.value.trim() || d.name
+                  field.value = d.name
+                }
+              "
+          /></label>
+          <label
+            >外观<select v-model="d.theme">
+              <option v-for="(label, key) in themes" :key="key" :value="key">{{ label }}</option>
+            </select></label
+          >
+          <button @click="dialog = 'layout'"><SlidersHorizontal />自定义布局</button>
+          <hr />
+          <h2><ShieldCheck />本地数据</h2>
+          <p>
+            应用地址、待办、随手记和个人偏好仅保存在此浏览器。清除站点数据前请先备份。备份为明文
+            JSON，请妥善保管，不要填写账号密码或密钥。工具的输入和输出不会保存。
+          </p>
+          <div class="row wrap">
+            <button @click="backup"><Download />导出备份</button>
+            <button @click="($refs.file as HTMLInputElement).click()"><Upload />导入备份</button>
+            <input hidden type="file" ref="file" accept=".json" @change="loadBackup" />
+          </div>
+        </article>
+      </main>
+    </div>
+    <Palette
+      v-if="dialog === 'search'"
+      :apps="d.apps"
+      @action="action"
+      @close="dialog = ''"
+      @task="addTask"
+      @note="addNote"
+    />
+    <AppEditor
+      v-if="dialog === 'editor' && editing"
+      :app="editing"
+      :groups="groups"
+      :existing="d.apps.some((a) => a.id === editing?.id)"
+      @close="dialog = ''"
+      @save="saveApp"
+      @remove="removeApp"
+    />
+    <Modal v-if="dialog === 'links' && chosen" :title="chosen.name" @close="dialog = ''">
+      <div class="stack">
+        <button
+          v-for="env in links(chosen)"
+          :key="env"
+          :class="{ prod: env === 'PROD' }"
+          @click="launch(chosen, env)"
+        >
+          {{ env }}<span class="grow">{{ chosen.urls[env] }}</span
+          ><ArrowUpRight />
+        </button>
+        <button class="plain" @click="edit(chosen)"><Pencil />编辑应用</button>
+      </div>
+    </Modal>
+    <Modal v-if="dialog === 'layout'" title="自定义布局" @close="dialog = ''">
+      <div class="stack">
+        <div class="row" v-for="(key, i) in d.layout" :key="key">
+          <label class="check grow"
+            ><input
+              type="checkbox"
+              :checked="!d.hidden.includes(key)"
+              :disabled="visible.length === 1 && visible.includes(key)"
+              @change="toggle(d.hidden, key)"
+            />{{ panels[key] }}</label
+          >
+          <button
+            class="icon"
+            :disabled="!i"
+            :aria-label="'上移' + panels[key]"
+            @click="move(d.layout, i, i - 1)"
+          >
+            <ArrowUp />
+          </button>
+          <button
+            class="icon"
+            :disabled="i === d.layout.length - 1"
+            :aria-label="'下移' + panels[key]"
+            @click="move(d.layout, i, i + 1)"
+          >
+            <ArrowDown />
+          </button>
+        </div>
+        <footer>
+          <button class="plain" @click="resetLayout">恢复默认</button><i /><button
+            class="primary"
+            @click="dialog = ''"
+          >
+            完成
+          </button>
+        </footer>
+      </div>
+    </Modal>
+    <Modal v-if="dialog === 'import' && pending" title="确认恢复工作台" @close="dialog = ''">
+      <p>
+        将替换当前应用、待办、随手记和个人偏好。备份包含 {{ pending.apps.length }} 个应用和
+        {{ pending.tasks.length }} 条待办，请确认文件来源可信。
+      </p>
+      <footer>
+        <button @click="dialog = ''">取消</button
+        ><button class="danger" @click="applyBackup">确认替换</button>
+      </footer>
+    </Modal>
+    <div v-if="message" role="status" class="toast">{{ message }}</div>
+  </div>
+</template>

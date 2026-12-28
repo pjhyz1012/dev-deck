@@ -1,10 +1,10 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.3.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.4.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 服务端版 | 个人登录、MySQL、开发中心、环境管理、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
@@ -35,7 +35,7 @@ docker compose -f compose.server.yaml ps
 - 服务端版使用 Java 21、Spring Boot、Spring Security、Flyway 和 MySQL 8.4，前端随 JAR 同源提供。MySQL 仅在 Compose 网络内监听，持久化使用命名卷。通过 `docker compose -f compose.server.yaml down` 停止服务可保留卷。请独立备份数据库，避免用 `down -v` 删除数据。
 - 每个实例服务一个个人账号，使用环境变量配置身份和集成凭证，不开放注册。修改工作台密码后重新执行启动命令，旧会话失效。修改用户名会切换工作空间。MySQL 的初始化密码仅在空卷首次启动时生效。
 - 默认仅绑定回环地址。公司内网访问可配置 HTTPS 反向代理并设 `COOKIE_SECURE=true`，按需指定服务器的 `DEVDECK_BIND`。请限制可访问范围。部署到站点根路径，反向代理须转发 `/api/` 并保留 Cookie。
-- 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
+- 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目、环境、检查记录和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
 - 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
 
 ## 开发中心配置
@@ -51,6 +51,34 @@ docker compose -f compose.server.yaml ps
 GitLab 和 Jenkins 使用仅具有所需项目读取权限的令牌。开发中心不会触发构建或发布。构建列表有运行中记录时每 8 秒刷新一次，日志按 Jenkins 返回的偏移量每 2 秒增量读取，保留末尾 25 万字符。单次远端响应上限为 8 MiB，超限请在源系统查看。日志可能含敏感数据，请谨慎分享。
 
 DevAgent 适配 v0.28.0 的 `X-DevAgent-Key` 鉴权和 `/api/diagnoses` 接口。失败或不稳定的构建可在确认后发起诊断，工作台仅提交项目键、任务键和构建号。DevAgent 按自身配置访问日志和模型。已有任务的同一构建复用已关联的任务号，每 3 秒更新至结束。更换 Jenkins 路径或诊断映射会清除项目下旧的诊断关联，远端报告保留。
+
+## 环境管理（服务端版）
+
+在「开发中心」创建项目，进入「环境管理 → 添加服务」。同一项目下同名服务按 DEV、TEST、UAT、PROD 四列展示。点击空白格可补充环境，点击已有记录可查看检查时间、响应耗时、版本、Git 提交号，或跳转至服务、Swagger、配置中心和日志平台。删除环境只移除工作台内的记录。删除项目会一并移除关联环境。
+
+手动登记不依赖任何外部接口。要主动检查指定服务，在已有 `.env` 中加入允许检查的服务基础地址，再重建服务端容器。以下地址为示例，需替换成服务容器可达的实际地址。
+
+```dotenv
+SERVICE_BASES=https://test.example.internal/orders,https://prod.example.internal/orders
+```
+
+```sh
+docker compose -f compose.server.yaml up -d --build --wait
+```
+
+地址逐项精确匹配，以英文逗号分隔，可包含服务上下文路径。不要附带健康检查路径、用户名密码、查询参数或片段。留空时关闭主动检查。检查只向已登记且允许的基础地址发送固定路径的 GET 请求，不跟随重定向，不附带工作台凭据。快捷入口只通过浏览器打开。服务端仅保存最近一次状态和版本字段，不保存响应原文。
+
+| 方式 | 请求与版本来源 |
+| --- | --- |
+| 手动登记 | 可填服务地址、版本号、提交号和快捷入口。不会由服务器请求此地址。 |
+| Spring Boot | 读取 `/actuator/health` 的 `status`，另从 `/actuator/info` 读取 `build.version` 与 `git.commit.id`，支持完整或短提交号。 |
+| 通用 | 读取 `/health`，例如 `{"status":"UP","version":"1.2.3","commit":"a1b2c3d"}`。也可返回单行 UP、OK、HEALTHY 或 DOWN。 |
+
+点击「检查全部」检查当前项目的所有已授权自动检查项，列表筛选不改变检查范围。也可在详情中点击「立即检查」。勾选「每分钟检查」后，仅在当前项目环境页可见且未编辑配置时轮询。异常、超时、未识别状态与恢复在页面内提示，无后台持续巡检或外部通知。
+
+耗时只统计健康接口。单次连接和读取超时分别为 2 秒、3 秒，响应体上限 64 KiB。非 2xx 显示检查失败，HTTP 200 但未识别健康状态时标为未知。版本和提交号分别优先使用本次检测到的信息，缺失时显示手填值并标注。编辑配置会清空旧检查结果。
+
+「版本对比」默认比较 TEST 与 PROD，可改为其他两列。按服务名对齐，分别比较版本号和 Git 提交号。短号仅匹配前缀、字段缺失和环境未登记会单独标注。「仅看差异」只保留有明确版本或提交差异的行。升级前请备份 MySQL，首次启动服务端时 Flyway 自动创建环境表。
 
 ## AI 助手（服务端版，可选）
 
@@ -87,7 +115,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.3.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.4.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -153,7 +181,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.3.0
+docker save -o devdeck.tar devdeck:0.4.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

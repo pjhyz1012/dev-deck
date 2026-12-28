@@ -2,6 +2,7 @@
 import { nextTick, computed, ref, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 import {
   LayoutDashboard,
+  Server,
   Sparkles,
   Activity as ActivityIcon,
   List,
@@ -63,6 +64,7 @@ import Assistant from './components/Assistant.vue'
 import { newSession } from './assistant'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
 import Projects from './components/Projects.vue'
+import Environments from './components/Environments.vue'
 async function logout() {
   if (saving.value || (warning.value && !confirm('存在未保存的修改，确认退出并放弃这些修改？'))) return
   try {
@@ -76,6 +78,7 @@ const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
 const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
   projects: { name: '开发中心', icon: GitBranch },
+  environments: { name: '环境管理', icon: Server },
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
   tasks: { name: '我的待办', icon: SquareCheckBig },
@@ -331,7 +334,7 @@ function resetLayout() {
         <small>工作空间</small>
         <template v-for="(p, key) in pages" :key="key">
           <button
-            v-if="key !== 'settings' && (key !== 'projects' || serverMode)"
+            v-if="key !== 'settings' && (serverMode || (key !== 'projects' && key !== 'environments'))"
             :title="p.name"
             :class="{ selected: page === key }"
             @click="go(key)"
@@ -394,6 +397,12 @@ function resetLayout() {
         <div v-if="warning" role="alert" class="warning">
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
+        <Environments
+          v-if="serverMode && page === 'environments'"
+          :dev="dev"
+          :key="dev.selected"
+          @projects="go('projects')"
+        />
         <Projects v-if="page === 'projects'" ref="projects" :dev="dev" />
         <template v-if="page === 'home'">
           <template v-if="serverMode">

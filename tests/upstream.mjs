@@ -7,6 +7,11 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(data))
   }
+  if (path === '/orders/actuator/health') return json({ status: 'UP' })
+  if (path === '/orders/actuator/info')
+    return json({ build: { version: '1.2.3' }, git: { commit: { id: 'a1b2c3d' } } })
+  if (path === '/orders-live/health')
+    return json({ status: 'DOWN', version: '1.2.2', commit: 'bbcc123' })
   if (path === '/api/v4/projects/42/repository/commits') {
     return json([
       { short_id: 'abc123', title: 'fix workflow', author_name: 'test', committed_date: '2026-01-01' },

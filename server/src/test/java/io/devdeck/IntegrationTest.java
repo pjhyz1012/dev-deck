@@ -36,6 +36,18 @@ class IntegrationTest {
             String query=exchange.getRequestURI().getQuery();
             var headers=exchange.getRequestHeaders();
             String data=null;
+            if (path.equals("/orders/actuator/health")) data="{\"status\":\"UP\"}";
+            if (path.equals("/orders/actuator/info"))
+                data="""
+                    {"build":{"version":"1.2.3"},"git":{"commit":{"id":{"abbrev":"abcd123"}}}}
+                    """;
+            if (path.equals("/orders/health")) data="{\"status\":\"DOWN\",\"version\":\"2.0\"}";
+            if (path.equals("/moved/health")) {
+                exchange.getResponseHeaders().set("Location","/orders/health");
+                exchange.sendResponseHeaders(302,-1);
+                exchange.close();
+                return;
+            }
             if (path.equals("/v1/chat/completions") && exchange.getRequestMethod().equals("POST")
                     && "Bearer key-in-server".equals(headers.getFirst("Authorization"))) {
                 var input=new ObjectMapper().readTree(exchange.getRequestBody());
@@ -84,6 +96,7 @@ class IntegrationTest {
         stub.start();
         for(String type:new String[]{"gitlab","jenkins","agent"})
             registry.add("deck."+type+"-url",()->"http://127.0.0.1:"+stub.getAddress().getPort());
+        registry.add("deck.service-bases",()->base()+"/orders,"+base()+"/moved");
         registry.add("deck.ai-url",()->"http://127.0.0.1:"+stub.getAddress().getPort()+"/v1/");
         registry.add("deck.ai-model",()->"private-model");
         registry.add("deck.ai-key",()->"key-in-server");
@@ -147,6 +160,55 @@ class IntegrationTest {
             .contentType("application/json").content(snapshot)).andExpect(status().isConflict());
         mvc.perform(get("/api/workspace").with(user("first"))).andExpect(jsonPath("$.data.name").value("demo"));
         mvc.perform(get("/api/workspace").with(user("second"))).andExpect(jsonPath("$.revision").value(0));
+    }
+
+    private static String base() { return "http://127.0.0.1:"+stub.getAddress().getPort(); }
+
+    @Test void healthChecksRespectConfiguredBasesAndDoNotFollowRedirects(@Autowired ServiceProbe probe) {
+        var down=probe.check(base()+"/orders","HEALTH");
+        assertEquals("DOWN",down.health());
+        assertEquals("2.0",down.version());
+        assertEquals("ERROR",probe.check(base()+"/moved","HEALTH").health());
+        Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                ()->probe.check(base()+"/other","ACTUATOR"));
+    }
+
+    @Test void environmentOwnershipAndRevisions() throws Exception {
+        var actor=user("env-user");
+        String project="""
+            {"name":"envtest","gitlabId":"","jobPath":"","agentProject":"","agentJob":""}
+            """;
+        var created=mvc.perform(post("/api/projects").with(actor).with(csrf()).contentType("application/json")
+                .content(project)).andReturn().getResponse().getContentAsByteArray();
+        String path="/api/projects/"+json.readTree(created).path("id").asText()+"/environments";
+        String entry="""
+            {"name":"orders","stage":"TEST","base":"%s/orders","type":"ACTUATOR","version":"1.0",
+              "commit":"","docs":"","config":"","logs":""}
+            """.formatted(base());
+        mvc.perform(get(path).with(user("other"))).andExpect(status().isNotFound());
+        mvc.perform(post(path).with(actor).contentType("application/json").content(entry))
+                .andExpect(status().isForbidden());
+        for(String invalid:new String[]{entry.replace("/orders","/other"),entry.replace("TEST","BAD"),
+                entry.replace("ACTUATOR","CUSTOM"),entry.replace("\"docs\":\"\"","\"docs\":\"file:///bad\"")})
+            mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest());
+        var stored=mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(entry))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.health").value("UNCHECKED"))
+                .andReturn().getResponse().getContentAsByteArray();
+        String id=json.readTree(stored).path("id").asText();
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(entry))
+                .andExpect(status().isConflict());
+        String check=path+"/"+id+"/check?revision=1";
+        mvc.perform(post(check).with(user("other")).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post(check).with(actor).with(csrf())).andExpect(jsonPath("$.health").value("UP"))
+                .andExpect(jsonPath("$.detectedVersion").value("1.2.3"))
+                .andExpect(jsonPath("$.detectedCommit").value("abcd123"));
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.entries[0].health").value("UP"));
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(stored))
+                .andExpect(jsonPath("$.revision").value(2)).andExpect(jsonPath("$.health").value("UNCHECKED"));
+        mvc.perform(post(check).with(actor).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(delete(path+"/"+id+"?revision=1").with(actor).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(delete(path+"/"+id+"?revision=2").with(actor).with(csrf())).andExpect(status().isNoContent());
     }
 
     @Test void projectAndIntegrations() throws Exception {

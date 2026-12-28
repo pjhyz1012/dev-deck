@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import { preview } from 'vite'
+import { blank, stages } from '../src/environments.ts'
 import { initial } from '../src/model.ts'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
@@ -83,6 +84,26 @@ try {
   })
   const log =
     '[Pipeline] stage (Test)\n10:17:42  [INFO] Running RouteConfigTest\n10:17:45  [ERROR] expected: <200> but was: <404>\nFinished: FAILURE'
+  const envs = ['API 网关', '订单服务', '统一认证中心', '消息中心']
+    .flatMap((name, i) =>
+      stages.map((stage, j) => {
+        const version = ['2.8.', '1.5.', '3.1.', '1.7.'][i] + (j === 3 && i === 0 ? '2' : '3')
+        return {
+          ...blank(name, stage),
+          id: 'e' + i + j,
+          base: 'https://' + stage.toLowerCase() + '.example.invalid/s' + i,
+          health: i === 1 && j === 1 ? 'DOWN' : i === 2 && j === 2 ? 'TIMEOUT' : 'UP',
+          type: 'ACTUATOR',
+          revision: 1,
+          elapsed: 18 + i * 4 + j * 3,
+          checkedAt: time.getTime(),
+          detectedVersion: version,
+          detectedCommit: i === 1 && j === 3 ? 'feb1241' : 'c30125' + i,
+          docs: 'https://docs.example.invalid/',
+        }
+      }),
+    )
+    .filter((e) => e.id !== 'e32')
   const sent = []
   let enabled = true
   let rejectNext = false
@@ -94,6 +115,12 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if (path === 'projects/p0/environments')
+      return route.fulfill({ json: { entries: envs, bases: envs.map((e) => e.base) } })
+    if (path.startsWith('projects/p0/environments/') && req.method() === 'POST') {
+      const item = envs.find((e) => path.endsWith('/' + e.id + '/check'))
+      if (item) return route.fulfill({ json: { ...item, health: 'UP' } })
+    }
     if (path === 'assistant') {
       if (req.method() === 'GET')
         return route.fulfill({
@@ -142,7 +169,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-030-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-040-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -218,6 +245,36 @@ try {
   await btn('关闭').click()
   await checkWidths('projects')
   await shot('Projects')
+  await btn('环境管理').click()
+  await btn('订单服务 TEST').waitFor()
+  await shot('Environments')
+  await checkWidths('environments')
+  await btn('查看异常').click()
+  assert.equal(await btn('API 网关 TEST').count(), 0)
+  await btn('订单服务 TEST').click()
+  await p.getByRole('link', { name: 'Swagger' }).waitFor()
+  await btn('立即检查').click()
+  await p.getByText(/已恢复 · 订单服务 TEST/).waitFor({ state: 'attached' })
+  await btn('关闭').click()
+  await btn('版本对比').click()
+  await p.getByText('提交不同', { exact: true }).waitFor()
+  await p.getByText('版本不同', { exact: true }).waitFor()
+  await shot('Compare')
+  await checkWidths('comparison')
+  await p.getByLabel('筛选服务').selectOption('diff')
+  assert.equal(await btn('统一认证中心 PROD').count(), 0)
+  await btn('健康概览').click()
+  await btn('消息中心 UAT').click()
+  assert.equal(await p.getByLabel('服务名称', { exact: true }).inputValue(), '消息中心')
+  assert.equal(await p.getByLabel('部署环境').inputValue(), 'UAT')
+  await btn('取消').click()
+  await btn('检查全部').click()
+  await p.getByText(/已恢复 · 统一认证中心 UAT/).waitFor()
+  await p.getByLabel('环境所属项目').selectOption('p1')
+  await p.getByRole('alert').waitFor()
+  assert.equal(await btn('订单服务 TEST').count(), 0)
+  await p.getByLabel('环境所属项目').selectOption('p0')
+  await btn('订单服务 TEST').waitFor()
   await btn('工作首页').click()
   await btn('查看构建 #248 日志').click()
   await p.getByText('Finished: FAILURE', { exact: false }).waitFor()

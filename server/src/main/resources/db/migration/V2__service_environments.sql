@@ -1,0 +1,22 @@
+CREATE TABLE service_environment (
+  id VARCHAR(36) PRIMARY KEY,
+  project_id VARCHAR(36) NOT NULL,
+  service_name VARCHAR(100) NOT NULL,
+  stage VARCHAR(8) NOT NULL,
+  base_url VARCHAR(1024) NOT NULL,
+  probe_type VARCHAR(16) NOT NULL,
+  manual_version VARCHAR(100) NOT NULL,
+  manual_commit VARCHAR(64) NOT NULL,
+  docs_url VARCHAR(1024) NOT NULL,
+  config_url VARCHAR(1024) NOT NULL,
+  logs_url VARCHAR(1024) NOT NULL,
+  revision BIGINT NOT NULL,
+  checked_at BIGINT NOT NULL DEFAULT 0,
+  health VARCHAR(16) NOT NULL DEFAULT 'UNCHECKED',
+  detail VARCHAR(160) NOT NULL DEFAULT '',
+  elapsed_ms BIGINT NOT NULL DEFAULT 0,
+  detected_version VARCHAR(100) NOT NULL DEFAULT '',
+  detected_commit VARCHAR(64) NOT NULL DEFAULT '',
+  UNIQUE (project_id,service_name,stage),
+  FOREIGN KEY(project_id) REFERENCES deck_project(id) ON DELETE CASCADE
+);

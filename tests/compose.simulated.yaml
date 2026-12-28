@@ -18,3 +18,4 @@ services:
       AI_BASE_URL: http://fixture:8288/v1
       AI_MODEL: fixture-model
       AI_API_KEY: fixture-key
+      SERVICE_BASES: http://fixture:8288/orders,http://fixture:8288/orders-live

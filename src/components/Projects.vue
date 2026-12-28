@@ -295,7 +295,9 @@ onBeforeUnmount(close)
           </div>
           <p>仅名称必填。服务地址和令牌由服务端配置。更改任务映射会清除本项目的诊断关联。</p>
         </template>
-        <p v-else>确定删除「{{ editor.name }}」和工作台中的诊断关联？远端仓库、构建与报告将保留。</p>
+        <p v-else>
+          确定删除「{{ editor.name }}」及其环境配置、健康记录和诊断关联？远端仓库、构建与报告将保留。
+        </p>
         <p class="red" role="alert" v-if="formError">{{ formError }}</p>
         <footer>
           <button type="button" v-if="editor.id && !deleting" class="plain red" @click="deleting = true">

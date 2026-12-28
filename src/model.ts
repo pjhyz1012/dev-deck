@@ -44,6 +44,7 @@ export interface Workspace {
   note: string
   layout: Panel[]
   hidden: Panel[]
+  hideActivity?: boolean
   recent: string[]
   pins: string[]
 }
@@ -119,6 +120,7 @@ export function restore(json: string, toolIds: string[]): Workspace {
     typeof data.theme !== 'string' ||
     !Object.hasOwn(themes, data.theme) ||
     typeof data.note !== 'string' ||
+    (data.hideActivity !== undefined && typeof data.hideActivity !== 'boolean') ||
     !validList(data.layout, keys) ||
     data.layout.length !== keys.length ||
     !validList(data.hidden, keys) ||

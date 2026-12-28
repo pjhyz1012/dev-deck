@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watchEffect } from 'vue'
+import { nextTick, computed, ref, onMounted, onUnmounted, watchEffect } from 'vue'
 import {
   LayoutDashboard,
+  Sparkles,
+  Activity as ActivityIcon,
+  List,
+  Grid2x2,
   GitBranch,
   LogOut,
   LayoutGrid,
@@ -53,6 +57,10 @@ import Modal from './components/Modal.vue'
 import TaskList from './components/TaskList.vue'
 
 import { api, serverMode, session } from './api'
+import Activity from './components/Activity.vue'
+import Overview from './components/Overview.vue'
+import Assistant from './components/Assistant.vue'
+import { useDevelopment, type Tab, type Build, type BuildView } from './development'
 import Projects from './components/Projects.vue'
 async function logout() {
   if (saving.value || (warning.value && !confirm('存在未保存的修改，确认退出并放弃这些修改？'))) return
@@ -76,10 +84,31 @@ const pages = {
 type Page = keyof typeof pages
 const { data: d, warning, saving, canRetry, retry } = useWorkspace()
 const page = ref<Page>('home')
+const dialog = ref<'' | 'assistant' | 'search' | 'editor' | 'links' | 'layout' | 'import'>('')
+const projects = ref<InstanceType<typeof Projects>>()
+const dev = useDevelopment(
+  () => page.value === 'home' || page.value === 'projects' || dialog.value === 'assistant',
+)
+const listMode = ref(false)
+function viewProject(key: Tab) {
+  dev.tab = key
+  go('projects')
+}
+async function openBuild(build: Build, view: BuildView = 'log') {
+  viewProject('builds')
+  await nextTick()
+  projects.value?.open(build, view)
+}
+function diagnose(build: Build) {
+  openBuild(
+    build,
+    build.taskId || (dev.connections.agent && dev.project?.agentJob) ? 'diagnosis' : 'log',
+  )
+}
 const box = ref<InstanceType<typeof ToolBox>>()
 const compact = ref(false)
 const menuOpen = ref(false)
-const dialog = ref<'' | 'search' | 'editor' | 'links' | 'layout' | 'import'>('')
+
 const editing = ref<Shortcut>()
 const chosen = ref<Shortcut>()
 const pending = ref<Workspace>()
@@ -100,6 +129,11 @@ const tasksLeft = computed(() => d.value.tasks.filter((t) => !t.done).length)
 const pinned = computed(() => d.value.apps.filter((a) => a.pinned))
 const favorites = computed(() => d.value.pins.filter(isTool))
 const visible = computed(() => d.value.layout.filter((p) => !d.value.hidden.includes(p)))
+const dashboard = computed(() => {
+  const keys: ((typeof visible.value)[number] | 'activity')[] = [...visible.value]
+  if (serverMode && !d.value.hideActivity) keys.splice(Math.min(2, keys.length), 0, 'activity')
+  return keys
+})
 const group = ref('')
 const search = ref('')
 const groups = computed(() => [...new Set(d.value.apps.map((a) => a.group))])
@@ -131,7 +165,7 @@ watchEffect(() => {
 function keys(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    if (!dialog.value) {
+    if (!dialog.value && !document.querySelector('dialog[open]')) {
       dialog.value = 'search'
       menuOpen.value = false
     } else if (dialog.value === 'search') dialog.value = ''
@@ -274,6 +308,7 @@ function applyBackup() {
 function resetLayout() {
   d.value.layout = initial().layout
   d.value.hidden = []
+  d.value.hideActivity = false
 }
 </script>
 
@@ -335,15 +370,53 @@ function resetLayout() {
         <button class="icon" aria-label="切换主题" @click="d.theme = dark ? 'light' : 'dark'">
           <Sun v-if="dark" /><Moon v-else />
         </button>
-        <button class="primary" @click="edit()"><Plus />添加应用</button>
+        <button class="primary add-shortcut" aria-label="添加应用" @click="edit()">
+          <Plus /><span>添加应用</span>
+        </button>
+        <button
+          class="assistant-toggle"
+          aria-label="工作助手"
+          title="工作助手"
+          @click="dialog = 'assistant'"
+        >
+          <Sparkles /><span>工作助手</span>
+        </button>
       </div>
       <main>
         <div v-if="warning" role="alert" class="warning">
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
-        <Projects v-if="page === 'projects'" />
+        <Projects v-if="page === 'projects'" ref="projects" :dev="dev" />
         <template v-if="page === 'home'">
-          <section class="hero">
+          <template v-if="serverMode">
+            <div class="welcome-line row wrap">
+              <div class="greet">
+                <h1>{{ greeting }}，{{ d.name }}</h1>
+                <span><CalendarDays />{{ date }}</span>
+              </div>
+              <i />
+              <select
+                v-if="dev.list.length"
+                aria-label="首页项目"
+                :value="dev.selected"
+                @change="dev.choose(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="p in dev.list" :key="p.id" :value="p.id">{{ p.name }}</option>
+              </select>
+              <button aria-label="自定义布局" title="自定义布局" @click="dialog = 'layout'">
+                <SlidersHorizontal /><span>自定义布局</span>
+              </button>
+            </div>
+            <Overview
+              v-if="dev.project"
+              :dev="dev"
+              :left="tasksLeft"
+              :total="d.tasks.length"
+              @view="viewProject"
+              @tasks="go('tasks')"
+            />
+          </template>
+          <section class="hero" v-else>
             <div class="row"><CalendarDays />{{ date }}</div>
             <h1>{{ greeting }}，{{ d.name }}</h1>
             <div class="stats row">
@@ -365,93 +438,127 @@ function resetLayout() {
             </button>
           </section>
           <div class="dashboard">
-            <article class="panel" v-for="key in visible" :key="key" :class="'panel-' + key">
-              <header>
-                <h2>
-                  <component :is="key === 'history' ? History : pages[key].icon" />{{ panels[key]
-                  }}<em v-if="key === 'tasks'">{{ tasksLeft }}</em>
-                </h2>
-                <button
-                  v-if="key === 'history'"
-                  class="plain more"
-                  @click="d.recent = []"
-                  :disabled="!d.recent.length"
-                >
-                  <Trash2 />清空
-                </button>
-                <button
-                  v-else-if="key === 'note'"
-                  class="icon"
-                  aria-label="展开随手记"
-                  @click="go('note')"
-                >
-                  <Expand />
-                </button>
-                <button v-else class="plain more" @click="go(key)">全部<ChevronRight /></button>
-              </header>
-              <template v-if="key === 'apps'">
-                <div class="apps-grid">
+            <template v-for="key in dashboard" :key="key">
+              <Activity v-if="key === 'activity'" :dev="dev" @view="viewProject" @log="openBuild" />
+              <article v-else class="panel" :class="'panel-' + key">
+                <header>
+                  <h2>
+                    <component :is="key === 'history' ? History : pages[key].icon" />{{ panels[key]
+                    }}<em v-if="key === 'tasks'">{{ tasksLeft }}</em>
+                  </h2>
                   <button
-                    v-for="a in pinned"
-                    :key="a.id"
-                    class="app-btn"
-                    draggable="true"
-                    @dragstart="dragging = a.id"
-                    @dragend="dragging = ''"
-                    @dragover.prevent
-                    @drop.prevent="drop(a.id)"
-                    @click="action(a.id)"
-                    :title="links(a).length ? a.name : '配置 ' + a.name + ' 地址'"
+                    v-if="key === 'history'"
+                    class="plain more"
+                    @click="d.recent = []"
+                    :disabled="!d.recent.length"
                   >
-                    <AppLogo :app="a" /><span>{{ a.name }}</span>
+                    <Trash2 />清空
                   </button>
-                </div>
-                <button class="empty plain" v-if="!pinned.length" @click="go('apps')">
-                  前往应用导航，收藏常用应用
-                </button>
-              </template>
-              <TaskList v-else-if="key === 'tasks'" :tasks="d.tasks" compact />
-              <template v-else-if="key === 'tools'">
-                <div class="tools-grid">
-                  <button class="tool-btn" v-for="id in favorites" :key="id" @click="action(id)">
-                    <span class="tile" :style="{ '--tone': catalog[id].color }"
-                      ><component :is="catalog[id].icon" /></span
-                    >{{ catalog[id].name }}
+                  <button
+                    v-else-if="key === 'note'"
+                    class="icon"
+                    aria-label="展开随手记"
+                    @click="go('note')"
+                  >
+                    <Expand />
                   </button>
-                </div>
-                <button class="empty plain" v-if="!favorites.length" @click="go('tools')">
-                  前往开发工具，收藏常用工具
-                </button>
-              </template>
-              <textarea
-                v-else-if="key === 'note'"
-                class="note"
-                aria-label="随手记"
-                v-model="d.note"
-                placeholder="记录临时想法、命令或备忘…"
-              />
-              <template v-else>
-                <div class="row wrap recents">
-                  <button v-for="id in d.recent" :key="id" @click="action(id)">
-                    <Clock3 />{{ nameFor(id) }}
+                  <button v-else class="plain more" @click="go(key)">全部<ChevronRight /></button>
+                </header>
+                <template v-if="key === 'apps'">
+                  <div class="apps-grid">
+                    <button
+                      v-for="a in pinned"
+                      :key="a.id"
+                      class="app-btn"
+                      draggable="true"
+                      @dragstart="dragging = a.id"
+                      @dragend="dragging = ''"
+                      @dragover.prevent
+                      @drop.prevent="drop(a.id)"
+                      @click="action(a.id)"
+                      :title="links(a).length ? a.name : '配置 ' + a.name + ' 地址'"
+                    >
+                      <AppLogo :app="a" /><span
+                        >{{ a.name }}<small aria-hidden="true">{{ a.group }}</small></span
+                      >
+                    </button>
+                  </div>
+                  <button class="empty plain" v-if="!pinned.length" @click="go('apps')">
+                    前往应用导航，收藏常用应用
                   </button>
-                </div>
-                <p v-if="!d.recent.length" class="empty">打开过的应用和工具将显示在这里</p>
-              </template>
-            </article>
+                </template>
+                <TaskList v-else-if="key === 'tasks'" :tasks="d.tasks" compact />
+                <template v-else-if="key === 'tools'">
+                  <div class="tools-grid">
+                    <button class="tool-btn" v-for="id in favorites" :key="id" @click="action(id)">
+                      <span class="tile" :style="{ '--tone': catalog[id].color }"
+                        ><component :is="catalog[id].icon" /></span
+                      >{{ catalog[id].name }}
+                    </button>
+                  </div>
+                  <button class="empty plain" v-if="!favorites.length" @click="go('tools')">
+                    前往开发工具，收藏常用工具
+                  </button>
+                </template>
+                <textarea
+                  v-else-if="key === 'note'"
+                  class="note"
+                  aria-label="随手记"
+                  v-model="d.note"
+                  placeholder="记录临时想法、命令或备忘…"
+                />
+                <template v-else>
+                  <div class="row wrap recents">
+                    <button v-for="id in d.recent" :key="id" @click="action(id)">
+                      <Clock3 />{{ nameFor(id) }}
+                    </button>
+                  </div>
+                  <p v-if="!d.recent.length" class="empty">打开过的应用和工具将显示在这里</p>
+                </template>
+              </article>
+            </template>
           </div>
         </template>
 
-        <section v-if="page === 'apps'" class="stack">
+        <section v-if="page === 'apps'" class="stack app-page">
+          <header class="wrap">
+            <h2>
+              应用目录 <em>{{ filtered.length }}</em>
+            </h2>
+            <p>拖动排序 · 星标应用显示在首页</p>
+          </header>
           <div class="row wrap">
             <select v-model="group" aria-label="应用分组">
               <option value="">全部分组</option>
               <option v-for="g in groups" :key="g">{{ g }}</option>
             </select>
-            <input type="search" class="grow" placeholder="搜索应用名称" v-model="search" />
+            <input
+              type="search"
+              class="grow"
+              placeholder="搜索应用名称"
+              v-model="search"
+              aria-label="搜索应用名称"
+            />
+            <div class="switches view-options">
+              <button
+                aria-label="卡片视图"
+                title="卡片视图"
+                :class="{ selected: !listMode }"
+                @click="listMode = false"
+              >
+                <Grid2x2 />
+              </button>
+              <button
+                aria-label="列表视图"
+                title="列表视图"
+                :class="{ selected: listMode }"
+                @click="listMode = true"
+              >
+                <List />
+              </button>
+            </div>
           </div>
-          <p>首次使用请配置内网地址。拖动卡片可排序，星标应用会显示在首页。</p>
-          <div class="directory">
+          <div class="app-directory" :class="{ rows: listMode }">
             <article
               class="panel stack"
               v-for="a in filtered"
@@ -473,7 +580,7 @@ function resetLayout() {
                 </button>
                 <button class="icon" :aria-label="'编辑 ' + a.name" @click="edit(a)"><Pencil /></button>
               </header>
-              <div class="row wrap">
+              <div class="row wrap destinations">
                 <button
                   v-for="env in links(a)"
                   :key="env"
@@ -495,6 +602,7 @@ function resetLayout() {
           v-show="page === 'tools'"
           ref="box"
           :pins="d.pins"
+          :dark="dark"
           @recent="recent"
           @toggle="toggle(d.pins, $event)"
           @message="toast"
@@ -554,6 +662,17 @@ function resetLayout() {
         </article>
       </main>
     </div>
+    <Assistant
+      v-if="dialog === 'assistant'"
+      :context="pages[page].name"
+      :dev="dev"
+      :tasks="d.tasks"
+      @close="dialog = ''"
+      @projects="viewProject('builds')"
+      @diagnose="diagnose"
+      @search="dialog = 'search'"
+      @task="(title) => d.tasks.unshift({ id: uid(), title, done: false })"
+    />
     <Palette
       v-if="dialog === 'search'"
       :apps="d.apps"
@@ -587,6 +706,13 @@ function resetLayout() {
     </Modal>
     <Modal v-if="dialog === 'layout'" title="自定义布局" @close="dialog = ''">
       <div class="stack">
+        <label class="check" v-if="serverMode"
+          ><input
+            type="checkbox"
+            :checked="!d.hideActivity"
+            @change="d.hideActivity = !d.hideActivity"
+          /><ActivityIcon />研发动态</label
+        >
         <div class="row" v-for="(key, i) in d.layout" :key="key">
           <label class="check grow"
             ><input

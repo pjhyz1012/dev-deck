@@ -1,11 +1,18 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.2.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.2.1 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
 | 服务端版 | 个人登录、MySQL、开发中心、GitLab、Jenkins、DevAgent 和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
+
+## 工作台使用
+
+- 服务端首页和开发中心共用项目选择。点击构建编号查看日志，切换「最近提交」或「待合并 MR」查看 GitLab 动态。MR 达到接口返回上限时显示 15+。
+- 构建成功率按最近 20 条记录中成功的次数除以成功、失败和不稳定的总次数计算。异常构建包含失败和不稳定两类。缺少配置、读取失败和暂无记录分别提示。
+- 打开右侧「工作助手」可处理待办。服务端版还可查看异常构建、确认发起 DevAgent 诊断或打开已有报告。当前版本未提供通用 AI 对话。
+- 应用导航可切换卡片和列表。开发工具使用 CodeMirror，支持 JSON、SQL、XML 语法高亮和折叠。按 Ctrl / ⌘ + Enter 执行，拖动分隔条调整宽度，双击还原。小屏幕上下排列输入和输出。
 
 ## 服务端版快速启动
 
@@ -55,7 +62,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.2.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.2.1 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -119,7 +126,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.2.0
+docker save -o devdeck.tar devdeck:0.2.1
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

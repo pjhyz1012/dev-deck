@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, nextTick } from 'vue'
+import { computed, onBeforeUnmount, ref, nextTick, toRefs } from 'vue'
 import {
   Plus,
   GitBranch,
@@ -17,30 +17,19 @@ import { api } from '../api'
 import { checkUrl } from '../model'
 import Modal from './Modal.vue'
 
-interface Project {
-  id: string
-  name: string
-  gitlabId: string
-  jobPath: string
-  agentProject: string
-  agentJob: string
-  revision: number
-}
-interface Build {
-  number: number
-  result: string
-  timestamp: number
-  duration: number
-  url: string
-  taskId: number | null
-}
-interface Change {
-  number: string
-  title: string
-  author: string
-  date: string
-  url: string
-}
+import {
+  type Project,
+  type Build,
+  type Development,
+  statuses,
+  duration,
+  shortDate,
+} from '../development'
+const props = defineProps<{ dev: Development }>()
+const { list, selected, project, connections, tab, loading, failure } = toRefs(props.dev)
+const builds = computed(() => props.dev.streams.builds)
+const changes = computed(() => (tab.value === 'builds' ? [] : props.dev.streams[tab.value]))
+const reason = computed(() => props.dev.reason(tab.value))
 interface Diagnosis {
   taskId: number
   status: string
@@ -59,45 +48,10 @@ const tabs = {
   commits: { label: '最近提交', icon: GitCommitHorizontal },
   merges: { label: '待合并 MR', icon: GitMerge },
 }
-type Tab = keyof typeof tabs
-const statuses: Record<string, string> = {
-  SUCCESS: '成功',
-  RUNNING: '运行中',
-  FAILURE: '失败',
-  ABORTED: '已中止',
-  UNSTABLE: '不稳定',
-  PENDING: '排队中',
-  SUCCEEDED: '诊断完成',
-  FAILED: '诊断失败',
-  TIMED_OUT: '超时',
-  PARTIAL: '部分完成',
-  CANCELLED: '已取消',
-}
-const connections = ref({ gitlab: false, jenkins: false, agent: false })
-const list = ref<Project[]>([])
-const selected = ref('')
-const project = computed(() => list.value.find((p) => p.id === selected.value))
 const editor = ref<Project>()
 const deleting = ref(false)
 const submitting = ref(false)
 const formError = ref('')
-const loading = ref(true)
-const failure = ref('')
-const tab = ref<Tab>('builds')
-const builds = ref<Build[]>([])
-const changes = ref<Change[]>([])
-const reason = computed(() => {
-  const p = project.value
-  if (!p) return ''
-  const isBuild = tab.value === 'builds'
-  if (!(isBuild ? p.jobPath : p.gitlabId))
-    return isBuild ? '编辑项目并填写 Jenkins 任务路径' : '编辑项目并填写 GitLab 数字项目 ID'
-  if (!(isBuild ? connections.value.jenkins : connections.value.gitlab))
-    return isBuild
-      ? '请在服务端配置 JENKINS_URL、JENKINS_USER 和 JENKINS_TOKEN'
-      : '请在服务端配置 GITLAB_URL 和 GITLAB_TOKEN'
-  return ''
-})
 function edit(p?: Project) {
   deleting.value = false
   formError.value = ''
@@ -111,76 +65,22 @@ async function save(remove = false) {
   submitting.value = true
   formError.value = ''
   try {
+    let target = ''
     if (remove) {
       await api('projects/' + p.id + '?revision=' + p.revision, 'DELETE')
-      selected.value = ''
     } else {
       if (!!p.agentJob !== !!p.agentProject || (p.agentJob && !p.jobPath))
         throw new Error('启用诊断时，请填全 Jenkins 任务路径及 DevAgent 的两个映射键')
-      selected.value = (await api<Project>('projects', 'POST', p)).id
+      target = (await api<Project>('projects', 'POST', p)).id
     }
+    await props.dev.init(target)
     editor.value = undefined
-    await init()
   } catch (e) {
     formError.value = (e as Error).message
   } finally {
     submitting.value = false
   }
 }
-let generation = 0
-let refreshTimer: number
-async function init() {
-  loading.value = true
-  failure.value = ''
-  try {
-    const [items, config] = await Promise.all([
-      api<Project[]>('projects'),
-      api<typeof connections.value>('connections'),
-    ])
-    list.value = items
-    connections.value = config
-    if (!project.value) selected.value = items[0]?.id || ''
-    choose()
-  } catch (e) {
-    failure.value = (e as Error).message
-    loading.value = false
-  }
-}
-function choose() {
-  tab.value = project.value?.jobPath ? 'builds' : 'commits'
-  refresh()
-}
-async function refresh(key: Tab = tab.value, quiet = false) {
-  const request = ++generation
-  clearTimeout(refreshTimer)
-  tab.value = key
-  loading.value = !quiet
-  failure.value = ''
-  if (!quiet) {
-    changes.value = []
-    builds.value = []
-  }
-  try {
-    if (reason.value || !project.value) return
-    const base = 'projects/' + selected.value + '/'
-    if (key === 'builds') {
-      const result = await api<Build[]>(base + 'builds')
-      if (request !== generation) return
-      builds.value = result
-      if (result.some((b) => b.result === 'RUNNING')) {
-        refreshTimer = window.setTimeout(() => refresh('builds', true), 8000)
-      }
-    } else {
-      const result = await api<Change[]>(base + 'git/' + key)
-      if (request === generation) changes.value = result
-    }
-  } catch (e) {
-    if (request === generation) failure.value = (e as Error).message
-  } finally {
-    if (request === generation) loading.value = false
-  }
-}
-
 const current = ref<Build>()
 const view = ref<'log' | 'diagnosis'>('log')
 const busy = ref(false)
@@ -242,53 +142,56 @@ async function poll(submit = false) {
     if (attempt === seq) busy.value = false
   }
 }
-onMounted(init)
-onBeforeUnmount(() => {
-  close()
-  generation++
-  clearTimeout(refreshTimer)
-})
+defineExpose({ open })
+onBeforeUnmount(close)
 </script>
 <template>
   <section class="stack development">
-    <article class="panel stack">
-      <header class="wrap">
+    <article class="panel project-head">
+      <div class="row wrap">
+        <GitBranch />
         <h2>
-          <GitBranch />我的项目 <em>{{ list.length }}</em>
+          我的项目<em>{{ list.length }}</em>
         </h2>
-        <button class="primary" @click="edit()"><Plus />新建项目</button>
-      </header>
-      <div v-if="list.length" class="row wrap">
-        <select class="grow" aria-label="切换项目" v-model="selected" @change="choose">
+        <select
+          v-if="list.length"
+          class="grow"
+          aria-label="切换项目"
+          :value="selected"
+          @change="dev.choose(($event.target as HTMLSelectElement).value)"
+        >
           <option v-for="item in list" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
-        <button @click="edit(project)"><Pencil />编辑项目</button>
+        <i v-else />
+        <button v-if="project" @click="edit(project)"><Pencil />编辑项目</button>
+        <button class="primary" @click="edit()"><Plus />新建项目</button>
       </div>
       <div class="row wrap meta">
-        <small>服务端配置</small>
         <span v-for="(name, key) in services" :key="key" :class="{ enabled: connections[key] }"
           >{{ name }} · {{ connections[key] ? '已配置' : '未配置' }}</span
         >
+        <small v-if="project?.jobPath">Jenkins / {{ project.jobPath }}</small
+        ><small v-if="project?.gitlabId">GitLab / #{{ project.gitlabId }}</small>
       </div>
     </article>
-    <article class="panel stack">
+    <article class="panel records">
       <header v-if="project" class="wrap">
-        <div class="row wrap">
+        <div class="switches">
           <button
             v-for="(t, key) in tabs"
             :key="key"
             :class="{ selected: tab === key }"
-            @click="refresh(key)"
+            @click="tab = key"
           >
             <component :is="t.icon" />{{ t.label }}
           </button>
         </div>
-        <button class="icon" aria-label="刷新列表" @click="refresh()"><RefreshCw /></button>
+        <button class="icon" aria-label="刷新列表" @click="dev.refresh(tab)"><RefreshCw /></button>
       </header>
       <p v-if="failure" role="alert" class="red">
-        {{ failure }} <button @click="init">重新加载</button>
+        {{ failure }} <button @click="dev.init()">重新加载</button>
       </p>
-      <p v-else-if="loading" class="empty">正在加载…</p>
+      <p v-else-if="loading || dev.busy[tab]" class="empty">正在加载…</p>
       <div v-else-if="!project" class="welcome">
         <GitBranch />
         <h2>添加第一个项目</h2>
@@ -297,33 +200,50 @@ onBeforeUnmount(() => {
       </div>
       <p v-else-if="reason" class="empty">{{ reason }}</p>
       <template v-else-if="tab === 'builds'">
-        <p>Jenkins · {{ project.jobPath }}</p>
+        <div v-if="builds.length" class="build-history row wrap">
+          <span>近 {{ builds.length }} 次构建</span>
+          <div class="chronology">
+            <button
+              v-for="b in builds.slice().reverse()"
+              :key="b.number"
+              :class="b.result"
+              :title="'#' + b.number + ' · ' + statuses[b.result]"
+              :aria-label="'构建 #' + b.number + ' 日志'"
+              @click="open(b, 'log')"
+            ></button>
+          </div>
+          <small>成功率 {{ dev.rate === null ? '—' : dev.rate + '%' }}</small
+          ><small :class="{ red: dev.alerts.length }">异常 {{ dev.alerts.length }}</small>
+        </div>
+        <div v-if="builds.length" class="build-columns">
+          <span>构建编号</span><span>状态</span><span>开始时间</span><span>耗时</span><span>操作</span>
+        </div>
         <p v-if="!builds.length" class="empty">暂无构建记录</p>
-        <div class="entry row wrap" v-for="b in builds" :key="b.number">
+        <div class="entry build-columns" v-for="b in builds" :key="b.number">
           <strong>#{{ b.number }}</strong>
-          <em :class="b.result">{{ statuses[b.result] || b.result }}</em>
-          <small
-            >{{ new Date(b.timestamp).toLocaleString() }} · {{ Math.round(b.duration / 1000) }} 秒</small
-          ><i />
-          <button @click="open(b, 'log')"><Terminal />日志</button>
-          <button
-            v-if="b.taskId || b.result === 'FAILURE' || b.result === 'UNSTABLE'"
-            @click="open(b, 'diagnosis')"
-          >
-            <Stethoscope />{{ b.taskId ? '查看诊断' : '诊断' }}
-          </button>
-          <a
-            v-if="checkUrl(b.url)"
-            :href="b.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="在 Jenkins 中打开"
-            ><ArrowUpRight
-          /></a>
+          <span class="result" :class="b.result">{{ statuses[b.result] || b.result }}</span>
+          <small :title="new Date(b.timestamp).toLocaleString()">{{ shortDate(b.timestamp) }}</small>
+          <small>{{ b.result === 'RUNNING' ? '—' : duration(b.duration) }}</small>
+          <div class="actions row">
+            <button @click="open(b, 'log')"><Terminal />日志</button>
+            <button
+              v-if="b.taskId || b.result === 'FAILURE' || b.result === 'UNSTABLE'"
+              @click="open(b, 'diagnosis')"
+            >
+              <Stethoscope />{{ b.taskId ? '查看诊断' : '诊断' }}
+            </button>
+            <a
+              v-if="checkUrl(b.url)"
+              :href="b.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="在 Jenkins 中打开"
+              ><ArrowUpRight
+            /></a>
+          </div>
         </div>
       </template>
       <template v-else>
-        <p>GitLab · 项目 #{{ project.gitlabId }}</p>
         <p v-if="!changes.length" class="empty">暂无记录</p>
         <div class="entry row" v-for="c in changes" :key="c.number">
           <em>{{ c.number }}</em>
@@ -434,22 +354,187 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.development {
+  gap: 14px;
+}
+.project-head {
+  gap: 12px;
+}
+.project-head select {
+  min-width: min(210px, 100%);
+  font-weight: 600;
+}
+.project-head h2 {
+  margin-right: 9px;
+}
+.project-head svg {
+  width: 16px;
+}
+.project-head .row > svg {
+  color: var(--blue);
+  width: 20px;
+}
 .meta span {
+  display: flex;
+  align-items: center;
   color: var(--muted);
   font-size: 12px;
+  gap: 6px;
+  margin-right: 6px;
+}
+.meta span:before {
+  content: '';
+  background: var(--muted);
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+}
+.meta .enabled:before {
+  background: #16b691;
+}
+.meta small {
+  overflow-wrap: anywhere;
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+.records {
+  gap: 0;
+}
+.records header {
+  margin-bottom: 12px;
+}
+.build-history {
   background: var(--soft);
-  padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: 9px;
+  padding: 12px 16px;
+  gap: 17px;
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 10px;
 }
-.meta .enabled,
-.SUCCESS {
-  color: #09886b;
-  background: #0aaa8519;
+.chronology {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  min-width: min(190px, 100%);
 }
-.FAILURE,
-.UNSTABLE {
-  color: var(--red);
-  background: #ed59621c;
+.chronology button {
+  flex: 1;
+  padding: 0;
+  min-height: 22px;
+  border: none;
+  border-radius: 3px;
+  background: var(--status, var(--muted));
+  opacity: 0.84;
+}
+.chronology button:hover {
+  background: var(--status, var(--muted));
+  opacity: 1;
+  transform: translateY(-2px);
+}
+.build-columns {
+  display: grid;
+  grid-template-columns: 14% 17% 23% 16% 30%;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 12px 8px;
+  align-items: center;
+}
+.build-columns > span:last-child {
+  text-align: right;
+  padding-right: 8px;
+}
+.build-columns strong {
+  color: var(--fg);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.entry.build-columns {
+  padding: 11px 8px;
+}
+.build-columns small {
+  font-size: 13px;
+  color: var(--text);
+}
+.actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.actions button {
+  font-size: 13px;
+  min-height: 30px;
+  gap: 5px;
+  padding: 0 9px;
+}
+.actions button svg {
+  width: 15px;
+}
+.actions button:nth-of-type(2) {
+  color: var(--blue);
+  background: var(--tint);
+  border-color: transparent;
+}
+@container (max-width:790px) {
+  .build-columns:not(.entry) {
+    display: none;
+  }
+  .entry.build-columns {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 0;
+  }
+  .actions {
+    margin-left: auto;
+  }
+  .switches button svg,
+  .project-head .row > svg {
+    display: none;
+  }
+  .build-history {
+    gap: 9px;
+  }
+}
+@container (max-width:480px) {
+  .project-head .row > svg {
+    display: none;
+  }
+  .project-head select {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .project-head h2 {
+    font-size: 14px;
+    margin: 0;
+  }
+  .project-head button {
+    font-size: 12px;
+    padding: 0 6px;
+    gap: 2px;
+  }
+  .project-head button svg {
+    display: none;
+  }
+  .meta {
+    gap: 6px;
+  }
+  .meta small {
+    padding-left: 0;
+    border: none;
+  }
+  .meta span {
+    font-size: 11px;
+  }
+  .actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .build-columns small {
+    font-size: 12px;
+  }
+  .switches button {
+    padding: 0 7px;
+  }
 }
 .welcome {
   margin: 32px auto;
@@ -468,7 +553,7 @@ onBeforeUnmount(() => {
 }
 .entry {
   border-top: 1px solid var(--line);
-  padding-top: 14px;
+  padding: 14px 0;
 }
 .entry a {
   color: var(--blue);

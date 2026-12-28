@@ -1,0 +1,207 @@
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+import { initial } from '../src/model.ts'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+
+// Exercise the production server UI without access to any real integration.
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+try {
+  const p = await browser.newPage({
+    viewport: { width: 1440, height: 960 },
+    deviceScaleFactor: process.env.SCREEN_DIR ? 1.5 : 1,
+    timezoneId: 'Asia/Shanghai',
+    locale: 'zh-CN',
+  })
+  p.setDefaultTimeout(7000)
+  const errors = []
+  p.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.error(e)
+  })
+  const time = new Date('2026-12-28T10:35:00+08:00')
+  await p.clock.setFixedTime(time)
+  const w = initial()
+  w.tasks = [
+    '排查网关构建 #248 失败原因',
+    '审核订单接口的合并请求',
+    '整理下午联调的接口清单',
+    '同步测试环境配置',
+  ].map((title, i) => ({ id: 't' + i, title, done: i === 3 }))
+  w.note = '14:00  接口联调 · 测试环境\n\n确认订单状态回调和超时重试逻辑，结束后更新接口文档。'
+  w.recent = ['app-1', 'json', 'app-0', 'sql', 'app-4', 'time']
+  for (const [i, a] of w.apps.entries()) {
+    const url = 'https://' + a.name.toLowerCase() + '.example.invalid/'
+    a.urls = i >= 4 ? { DEV: url + 'dev', TEST: url + 'test', PROD: url + 'prod' } : { 默认: url }
+  }
+  const list = ['企业服务总线 · API 网关', '订单服务', '统一认证中心'].map((name, i) => ({
+    id: 'p' + i,
+    name,
+    gitlabId: '10' + i,
+    jobPath: 'esb/api-gateway',
+    agentProject: 'esb',
+    agentJob: 'api-gateway',
+    revision: 1,
+  }))
+  const builds = [
+    'RUNNING',
+    'FAILURE',
+    'SUCCESS',
+    'SUCCESS',
+    'UNSTABLE',
+    'SUCCESS',
+    'SUCCESS',
+    'SUCCESS',
+    'SUCCESS',
+    'SUCCESS',
+    'SUCCESS',
+    'SUCCESS',
+  ].map((result, i) => ({
+    number: 249 - i,
+    result,
+    timestamp: time.getTime() - [1, 19, 68, 113, 156, 205, 245, 340, 480, 565, 627, 702][i] * 60000,
+    duration: (i === 0 ? 41 : 120 + i * 12) * 1000,
+    url: 'https://example.invalid/build/' + (249 - i),
+    taskId: i === 1 ? 782 : null,
+  }))
+  const changes = ['优化网关路由的缓存更新', '补充订单超时回归测试', '更新联调文档'].map((title, i) => ({
+    number: '!' + (124 - i),
+    title,
+    author: 'Demo',
+    date: time.toISOString(),
+    url: 'https://example.invalid',
+  }))
+  list.push({
+    id: 'p3',
+    name: '未配置项目',
+    jobPath: '',
+    gitlabId: '',
+    agentJob: '',
+    agentProject: '',
+    revision: 1,
+  })
+  const log =
+    '[Pipeline] stage (Test)\n10:17:42  [INFO] Running RouteConfigTest\n10:17:45  [ERROR] expected: <200> but was: <404>\nFinished: FAILURE'
+  await p.route('**/*', async (route) => {
+    const req = route.request()
+    if (!req.url().startsWith(server.resolvedUrls.local[0])) {
+      errors.push('External request')
+      return route.abort()
+    }
+    if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
+    const path = new URL(req.url()).pathname.slice(5)
+    if (path.startsWith('projects/p1/')) return route.fulfill({ status: 502 })
+    if (path.startsWith('projects/p2/')) return route.fulfill({ json: [] })
+    const data = {
+      session: { username: 'demo', token: 'demo' },
+      workspace: { revision: 1, data: w },
+      projects: list,
+      connections: { gitlab: true, jenkins: true, agent: true },
+      'projects/p0/builds': builds,
+      'projects/p0/git/commits': changes,
+      'projects/p0/git/merges': changes,
+      'projects/p0/builds/248/log': { text: log, next: log.length, more: false },
+      'projects/p0/builds/248/diagnosis': { taskId: 782, status: 'SUCCEEDED', report: '检查路由映射' },
+    }[path]
+    if (!data) {
+      errors.push(path)
+      return route.abort()
+    }
+    await route.fulfill({ json: data })
+  })
+  const btn = (name) => p.getByRole('button', { name, exact: true })
+  const shot = async (key) => {
+    if (!process.env.SCREEN_DIR) return
+    await mkdir(process.env.SCREEN_DIR, { recursive: true })
+    await p.mouse.move(1, 1)
+    await p.evaluate(() => document.fonts.ready)
+    await p.waitForTimeout(450)
+    const viewport = p.viewportSize()
+    const height = await p.evaluate(() => document.documentElement.scrollHeight)
+    if (viewport.width > 900 && height > viewport.height)
+      await p.setViewportSize({ ...viewport, height })
+    await p.screenshot({
+      path: process.env.SCREEN_DIR + '/DevDeck-021-' + key + '.png',
+      animations: 'disabled',
+      fullPage: true,
+      caret: 'hide',
+    })
+    await p.setViewportSize(viewport)
+  }
+  const checkWidths = async (screen) => {
+    for (const width of [320, 390, 768, 920, 1024, 1280, 1440]) {
+      await p.setViewportSize({ width, height: 960 })
+      const overflow = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      if (overflow > 0) errors.push(screen + ' overflow at ' + width + ': ' + overflow)
+    }
+  }
+  await p.goto(server.resolvedUrls.local[0])
+  await btn('查看构建 #248 日志').waitFor()
+  await p.getByText('82%', { exact: true }).waitFor()
+  await shot('Home')
+  await checkWidths('home')
+  await p.setViewportSize({ width: 390, height: 844 })
+  await shot('Mobile')
+  await p.setViewportSize({ width: 1440, height: 960 })
+  await btn('工作助手').click()
+  await shot('Assistant')
+  await p.getByRole('button', { name: /查看报告/ }).click()
+  await p.getByText('检查路由映射').waitFor()
+  await btn('关闭').click()
+  await checkWidths('projects')
+  await shot('Projects')
+  await btn('工作首页').click()
+  await btn('查看构建 #248 日志').click()
+  await p.getByText('Finished: FAILURE', { exact: false }).waitFor()
+  await btn('关闭').click()
+  await btn('工作首页').click()
+  await btn('最近提交').click()
+  await p.getByText('优化网关路由的缓存更新', { exact: true }).waitFor()
+  await p.getByLabel('首页项目').selectOption('p1')
+  await p.getByText(/远端服务响应异常/).waitFor()
+  await p.getByLabel('首页项目').selectOption('p2')
+  await p.getByText('当前项目暂无记录').waitFor()
+  await p.getByLabel('首页项目').selectOption('p3')
+  await p.getByText('请在项目中填写 GitLab 数字项目 ID').waitFor()
+  await btn('最近构建').click()
+  await p.getByText('请在项目中填写 Jenkins 任务路径').waitFor()
+  await p.getByLabel('首页项目').selectOption('p0')
+  await btn('查看构建 #248 日志').waitFor()
+  await btn('应用导航').click()
+  await shot('Apps')
+  await btn('列表视图').click()
+  await checkWidths('list')
+  await btn('切换主题').click()
+  for (const name of ['时间戳转换', 'SQL 格式化', 'JSON 格式化'])
+    await p.locator('nav').getByTitle(name).click()
+  const input = p.getByRole('textbox', { name: '输入', exact: true })
+  await input.click()
+  await p.keyboard.insertText(
+    JSON.stringify({
+      code: 200,
+      message: '查询成功',
+      data: {
+        service: 'order-service',
+        environment: 'TEST',
+        route: '/api/orders',
+        status: 'UP',
+        instances: [
+          { id: 'order-01', latencyMs: 38 },
+          { id: 'order-02', latencyMs: 42 },
+        ],
+      },
+    }),
+  )
+  await input.press('Control+Enter')
+  await p.locator('[aria-label="输出"] .cm-line').nth(10).waitFor()
+  assert.ok(await btn('复制结果').isEnabled())
+  await p.waitForTimeout(400)
+  await shot('Tools')
+  await checkWidths('tools')
+  assert.deepEqual(errors, [])
+  console.log('Dashboard, drawer, build links and responsive layouts passed')
+} finally {
+  await browser.close()
+  await server.close()
+}

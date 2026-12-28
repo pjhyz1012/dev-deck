@@ -63,6 +63,10 @@ jobs:
           done
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Check responsive server dashboard
+        run: |
+          VITE_SERVER_MODE=true npm run build
+          node tests/dashboard.mjs
       - name: Build, run Java tests and start MySQL
         run: docker compose up --build --wait --wait-timeout 180
       - name: Verify server UI against MySQL

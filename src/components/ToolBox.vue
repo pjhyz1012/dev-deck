@@ -1,9 +1,46 @@
 <script setup lang="ts">
-import { reactive, ref, computed } from 'vue'
-import { Copy, ArrowLeftRight, Star, X, Trash2, Play } from '@lucide/vue'
+import { reactive, ref, computed, defineAsyncComponent } from 'vue'
+import {
+  Copy,
+  ArrowLeftRight,
+  Star,
+  X,
+  Trash2,
+  Play,
+  WrapText,
+  GripVertical,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Search,
+} from '@lucide/vue'
 import { catalog, toolIds } from '../catalog'
 import { modes, transform, type ToolId } from '../transforms'
-defineProps<{ pins: string[] }>()
+const CodePane = defineAsyncComponent(() => import('./CodePane.vue'))
+defineProps<{ pins: string[]; dark: boolean }>()
+const split = ref(50)
+const wrap = ref(true)
+const stage = ref<HTMLElement>()
+const query = ref('')
+const choices = computed(() =>
+  toolIds.filter((id) =>
+    (id + catalog[id].name + catalog[id].hint).toLowerCase().includes(query.value.trim().toLowerCase()),
+  ),
+)
+const inputPane = ref<InstanceType<typeof CodePane>>()
+const outputPane = ref<InstanceType<typeof CodePane>>()
+function resize(value: number) {
+  split.value = Math.max(24, Math.min(76, Math.round(value)))
+}
+function drag(e: PointerEvent) {
+  if (!(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId) || !stage.value) return
+  const rect = stage.value.getBoundingClientRect()
+  resize(((e.clientX - rect.left) / rect.width) * 100)
+}
+function fold(value: boolean) {
+  inputPane.value?.fold(value)
+  outputPane.value?.fold(value)
+}
+
 const emit = defineEmits<{ toggle: [id: string]; recent: [id: string]; message: [msg: string] }>()
 function blank() {
   return { input: '', output: '', mode: 0, error: '', busy: false }
@@ -47,14 +84,13 @@ function swap() {
   state.output = ''
   if (['url', 'unicode', 'base64', 'json', 'xml'].includes(active.value!)) state.mode = 1 - state.mode
 }
-const output = ref<HTMLTextAreaElement>()
+
 async function copy() {
   try {
     await navigator.clipboard.writeText(current.value!.output)
     emit('message', '结果已复制')
   } catch {
-    output.value?.select()
-    emit('message', document.execCommand('copy') ? '结果已复制' : '已选中结果，请手动复制')
+    emit('message', outputPane.value?.copySelected() ? '结果已复制' : '请选中输出内容并手动复制')
   }
 }
 function now() {
@@ -64,17 +100,17 @@ function now() {
 }
 </script>
 <template>
-  <section class="stack">
-    <div class="tabs">
+  <section class="stack toolbox">
+    <div class="tabs" v-if="tabs.size">
       <button :class="{ selected: !active }" @click="open()">全部工具</button>
       <div class="row" v-for="id in tabs.keys()" :key="id" :class="{ selected: active === id }">
         <button @click="open(id)">{{ catalog[id].name }}</button>
         <button class="icon" :aria-label="'关闭' + catalog[id].name" @click="close(id)"><X /></button>
       </div>
     </div>
-    <article class="panel stack" v-if="active && current">
+    <article class="panel stack bench" v-if="active && current">
       <header>
-        <h2>{{ catalog[active].name }}</h2>
+        <h2><component :is="catalog[active].icon" />{{ catalog[active].name }}</h2>
         <button @click="emit('toggle', active)">
           <Star :class="{ gold: pins.includes(active) }" />{{
             pins.includes(active) ? '取消常用' : '设为常用'
@@ -89,34 +125,81 @@ function now() {
         <button class="primary" :disabled="current.busy" @click="run">
           <Play />{{ active === 'sql' ? '格式化' : modes[active][current.mode] }}
         </button>
-        <i /><button class="plain" @click="Object.assign(current, blank())" :disabled="current.busy">
+        <i />
+        <button
+          class="icon"
+          aria-label="自动换行"
+          title="自动换行"
+          :aria-pressed="wrap"
+          :class="{ selected: wrap }"
+          @click="wrap = !wrap"
+        >
+          <WrapText />
+        </button>
+        <template v-if="['json', 'sql', 'xml'].includes(active)">
+          <button class="icon" title="折叠全部" aria-label="折叠全部" @click="fold(true)">
+            <ChevronsDownUp />
+          </button>
+          <button class="icon" title="展开全部" aria-label="展开全部" @click="fold(false)">
+            <ChevronsUpDown />
+          </button>
+        </template>
+        <button class="plain" @click="Object.assign(current, blank())" :disabled="current.busy">
           <Trash2 />清空
         </button>
       </div>
-      <div class="editors">
-        <label
-          >输入<textarea
-            aria-label="输入"
-            spellcheck="false"
-            v-model="current.input"
-            :placeholder="
-              active === 'time' && current.mode ? '例如 2026-01-01 08:00:00' : catalog[active].hint
-            "
-            @keydown.ctrl.enter.prevent="run"
-            @keydown.meta.enter.prevent="run"
+      <div class="split" ref="stage" :style="{ '--ratio': split + '%' }" :key="active">
+        <div class="source">
+          <header>
+            输入<small>{{ current.input.length }} 字符</small>
+          </header>
+          <CodePane
+            ref="inputPane"
+            :text="current.input"
+            :tool="active"
+            :mode="current.mode"
+            :dark="dark"
+            :wrap="wrap"
+            :hint="active === 'time' && current.mode ? '例如 2026-01-01 08:00:00' : catalog[active].hint"
+            @update="current.input = $event"
+            @run="run"
           />
-        </label>
-        <label
-          >输出<textarea
-            aria-label="输出"
-            spellcheck="false"
-            ref="output"
+        </div>
+        <div
+          class="divider"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-label="调整输入区宽度"
+          :aria-valuenow="split"
+          aria-valuemin="24"
+          aria-valuemax="76"
+          @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
+          @pointermove="drag"
+          @dblclick="resize(50)"
+          @keydown.left.prevent="resize(split - 5)"
+          @keydown.right.prevent="resize(split + 5)"
+          @keydown.enter="resize(50)"
+          title="拖动分栏，双击还原"
+        >
+          <GripVertical />
+        </div>
+        <div class="source">
+          <header>
+            输出<small>{{ current.error ? '处理失败' : current.output.length + ' 字符' }}</small>
+          </header>
+          <CodePane
+            ref="outputPane"
+            :text="current.error || current.output"
             readonly
-            :value="current.error || current.output"
-            :class="{ red: current.error }"
-            placeholder="处理结果"
+            :error="!!current.error"
+            :tool="active"
+            :mode="current.mode"
+            :dark="dark"
+            :wrap="wrap"
+            hint="处理结果"
           />
-        </label>
+        </div>
       </div>
       <footer>
         <p>仅在本页处理，刷新即清空。Ctrl / ⌘ + Enter 执行</p>
@@ -129,17 +212,114 @@ function now() {
         ><button :disabled="!current.output" @click="copy"><Copy />复制结果</button>
       </footer>
     </article>
-    <div v-else class="directory">
-      <article class="panel row" v-for="id in toolIds" :key="id">
-        <button class="plain grow" @click="open(id)">
-          <span class="tile" :style="{ '--tone': catalog[id].color }"
-            ><component :is="catalog[id].icon" /></span
-          >{{ catalog[id].name }}
-        </button>
-        <button class="icon" :aria-label="'切换常用 ' + catalog[id].name" @click="emit('toggle', id)">
-          <Star :class="{ gold: pins.includes(id) }" />
-        </button>
-      </article>
-    </div>
+    <template v-else>
+      <header class="wrap">
+        <h2>
+          工具箱 <em>{{ choices.length }}</em>
+        </h2>
+        <label class="row tool-search"
+          ><Search /><input
+            type="search"
+            aria-label="搜索开发工具"
+            placeholder="搜索开发工具"
+            v-model="query"
+        /></label>
+      </header>
+      <p v-if="!choices.length" class="empty">没有匹配的工具</p>
+      <div class="directory">
+        <article class="panel row" v-for="id in choices" :key="id">
+          <button class="plain grow" :aria-label="catalog[id].name" @click="open(id)">
+            <span class="tile" :style="{ '--tone': catalog[id].color }"
+              ><component :is="catalog[id].icon" /></span
+            ><span
+              >{{ catalog[id].name }}<small>{{ modes[id].join(' · ') }}</small></span
+            >
+          </button>
+          <button class="icon" :aria-label="'切换常用 ' + catalog[id].name" @click="emit('toggle', id)">
+            <Star :class="{ gold: pins.includes(id) }" />
+          </button>
+        </article>
+      </div>
+    </template>
   </section>
 </template>
+<style scoped>
+.toolbox {
+  gap: 14px;
+}
+.bench {
+  gap: 14px;
+}
+.tool-search {
+  flex-direction: row;
+  gap: 7px;
+  color: var(--muted);
+}
+.tool-search input {
+  background: var(--paper);
+  width: min(240px, 70vw);
+}
+.split {
+  display: grid;
+  grid-template-columns: calc(var(--ratio) - 8px) 16px minmax(0, 1fr);
+  align-items: stretch;
+}
+.divider {
+  touch-action: none;
+  cursor: col-resize;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.divider:hover,
+.divider:focus-visible {
+  color: var(--blue);
+  background: var(--tint);
+}
+.divider svg {
+  width: 16px;
+}
+.source {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.source:focus-within {
+  border-color: var(--blue);
+}
+.source header {
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 14px;
+  color: var(--text);
+  font-size: 13px;
+}
+@media (max-width: 725px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .divider {
+    display: none;
+  }
+  .bench {
+    padding: 12px;
+  }
+  .bench button {
+    font-size: 12px;
+  }
+  .bench header {
+    flex-wrap: wrap;
+  }
+  .bench h2 {
+    font-size: 15px;
+  }
+  .bench .row {
+    gap: 5px;
+  }
+  .bench .row select {
+    max-width: 125px;
+  }
+}
+</style>

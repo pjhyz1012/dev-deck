@@ -34,6 +34,7 @@ const props = defineProps<{
   mode: number
   dark: boolean
   wrap: boolean
+  label?: string
   hint: string
   readonly?: boolean
   error?: boolean
@@ -53,7 +54,7 @@ const colors = HighlightStyle.define([
 function config() {
   const lang = props.error
     ? []
-    : props.tool === 'json'
+    : props.tool === 'json' || (props.tool === 'diff' && props.mode === 0)
       ? json()
       : props.tool === 'xml'
         ? xml()
@@ -80,7 +81,7 @@ function makeState(text: string) {
       EditorState.readOnly.of(!!props.readonly),
       EditorView.editable.of(!props.readonly),
       EditorView.contentAttributes.of({
-        'aria-label': props.readonly ? '输出' : '输入',
+        'aria-label': props.label || (props.readonly ? '输出' : '输入'),
         'aria-readonly': String(!!props.readonly),
         role: 'textbox',
         tabindex: '0',

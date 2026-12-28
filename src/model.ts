@@ -1,3 +1,4 @@
+import { validFavorite, type Favorite } from './request.ts'
 export const environments = ['默认', 'DEV', 'TEST', 'UAT', 'PROD'] as const
 export type Env = (typeof environments)[number]
 export const panels = {
@@ -50,6 +51,7 @@ export interface Workspace {
   note: string
   layout: Panel[]
   hidden: Panel[]
+  requests?: Favorite[]
   hideActivity?: boolean
   recent: string[]
   pins: string[]
@@ -127,6 +129,10 @@ export function restore(json: string, toolIds: string[]): Workspace {
     !Object.hasOwn(themes, data.theme) ||
     typeof data.note !== 'string' ||
     (data.hideActivity !== undefined && typeof data.hideActivity !== 'boolean') ||
+    (data.requests !== undefined &&
+      (!Array.isArray(data.requests) ||
+        data.requests.length > 50 ||
+        !data.requests.every(validFavorite))) ||
     !validList(data.layout, keys) ||
     data.layout.length !== keys.length ||
     !validList(data.hidden, keys) ||

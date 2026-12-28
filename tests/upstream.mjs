@@ -7,6 +7,16 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(data))
   }
+  if (path === '/orders/v1/42' || path === '/orders-live/v1/42') {
+    if (req.headers.cookie || req.headers['x-csrf-token']) return json({}, 400)
+    if (req.method === 'GET')
+      return json({ state: path.startsWith('/orders-live') ? 'LIVE' : 'TEST', id: 42 })
+    if (req.method === 'POST' && path === '/orders/v1/42') {
+      let body = ''
+      for await (const chunk of req) body += chunk
+      return json({ ok: JSON.parse(body).message === '你好' }, 201)
+    }
+  }
   if (path === '/orders/actuator/health') return json({ status: 'UP' })
   if (path === '/orders/actuator/info')
     return json({ build: { version: '1.2.3' }, git: { commit: { id: 'a1b2c3d' } } })

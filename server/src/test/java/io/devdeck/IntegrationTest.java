@@ -12,6 +12,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,6 +37,18 @@ class IntegrationTest {
             String query=exchange.getRequestURI().getQuery();
             var headers=exchange.getRequestHeaders();
             String data=null;
+            if (path.equals("/orders/echo") && "n=3".equals(query) && headers.getFirst("Cookie")==null
+                    && "app".equals(headers.getFirst("X-Source"))) {
+                exchange.getResponseHeaders().set("Set-Cookie","sid=fixture");
+                data=exchange.getRequestMethod().equals("GET") ? "read" : new String(exchange.getRequestBody().readAllBytes(),UTF_8);
+            }
+            if (path.equals("/orders/start")) {
+                exchange.getResponseHeaders().set("Location","/orders/health");
+                exchange.sendResponseHeaders(302,-1);
+                exchange.close();
+                return;
+            }
+            if (path.equals("/orders/large")) data="z".repeat(1048577);
             if (path.equals("/orders/actuator/health")) data="{\"status\":\"UP\"}";
             if (path.equals("/orders/actuator/info"))
                 data="""
@@ -96,6 +109,8 @@ class IntegrationTest {
         stub.start();
         for(String type:new String[]{"gitlab","jenkins","agent"})
             registry.add("deck."+type+"-url",()->"http://127.0.0.1:"+stub.getAddress().getPort());
+        registry.add("deck.api-bases",()->base()+"/orders,"+base()+"/release");
+        registry.add("deck.api-write-bases",()->base()+"/orders");
         registry.add("deck.service-bases",()->base()+"/orders,"+base()+"/moved");
         registry.add("deck.ai-url",()->"http://127.0.0.1:"+stub.getAddress().getPort()+"/v1/");
         registry.add("deck.ai-model",()->"private-model");
@@ -171,6 +186,57 @@ class IntegrationTest {
         assertEquals("ERROR",probe.check(base()+"/moved","HEALTH").health());
         Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 ()->probe.check(base()+"/other","ACTUATOR"));
+    }
+
+    @Test void apiDebugRoutesAndPermissions() throws Exception {
+        var actor=user("api-owner");
+        String project="""
+            {"name":"api-test","gitlabId":"","jobPath":"","agentProject":"","agentJob":""}
+            """;
+        var saved=mvc.perform(post("/api/projects").with(actor).with(csrf()).contentType("application/json")
+                .content(project)).andReturn().getResponse().getContentAsByteArray();
+        String prefix="/api/projects/"+json.readTree(saved).path("id").asText();
+        String[] ids=new String[3];
+        String[] routes={"orders","release","other"};
+        for(int i=0;i<3;i++) {
+            String entry="""
+                {"name":"orders","stage":"%s","base":"%s/%s","type":"MANUAL","version":"",
+                "commit":"","docs":"","config":"","logs":""}
+                """.formatted(List.of("TEST","PROD","DEV").get(i),base(),routes[i]);
+            var result=mvc.perform(post(prefix+"/environments").with(actor).with(csrf())
+                    .contentType("application/json").content(entry)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            ids[i]=prefix+"/debug/"+json.readTree(result).path("id").asText();
+        }
+        String input="""
+            {"method":"GET","path":"/echo?n=3","headers":{"X-Source":"app"},"revision":1,"body":"","confirmed":false}
+            """;
+        mvc.perform(get(prefix+"/debug").with(actor)).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(post(ids[0]).with(actor).contentType("application/json").content(input))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ids[0]).with(user("other")).with(csrf()).contentType("application/json")
+                .content(input)).andExpect(status().isNotFound());
+        mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json").content(input))
+                .andExpect(jsonPath("$.body").value("read")).andExpect(jsonPath("$.headers.set-cookie").doesNotExist());
+        mvc.perform(post(ids[1]).with(actor).with(csrf()).contentType("application/json").content(input))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ids[2]).with(actor).with(csrf()).contentType("application/json").content(input))
+                .andExpect(status().isNotFound());
+        String write=input.replace("GET","POST").replace("\"body\":\"\"","\"body\":\"hello\"");
+        mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json").content(write))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json").content(write.replace("false","true")))
+                .andExpect(jsonPath("$.body").value("hello"));
+        mvc.perform(post(ids[1]).with(actor).with(csrf()).contentType("application/json").content(write.replace("false","true")))
+                .andExpect(status().isForbidden());
+        for(String bad:List.of(input.replace("X-Source","Cookie"),input.replace("/echo","../other"),
+                input.replace("/echo","https://example.invalid"), input.replace("/echo","/../bad")))
+            mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json").content(bad))
+                    .andExpect(status().isBadRequest());
+        mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json")
+                .content(input.replace("/echo","/start"))).andExpect(jsonPath("$.status").value(302));
+        mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json")
+                .content(input.replace("/echo","/large"))).andExpect(status().isPayloadTooLarge());
     }
 
     @Test void environmentOwnershipAndRevisions() throws Exception {

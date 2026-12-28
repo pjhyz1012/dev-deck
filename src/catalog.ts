@@ -1,5 +1,9 @@
 import {
   Braces,
+  GitCompareArrows,
+  Hash,
+  Code,
+  ListTree,
   Clock3,
   Database,
   Binary,
@@ -57,6 +61,15 @@ export const catalog = {
     icon: ListOrdered,
     color: '#ec8a24',
     hint: '每行一个值，忽略空行及行首尾空格',
+  },
+  diff: { name: 'JSON / 文本对比', icon: GitCompareArrows, color: '#9460de', hint: '输入原始内容' },
+  hex: { name: 'Hex 编解码', icon: Hash, color: '#0aab89', hint: '输入 UTF-8 文本或十六进制字节' },
+  html: { name: 'HTML 转义', icon: Code, color: '#3567f7', hint: '输入文本或 HTML 基础实体' },
+  query: {
+    name: 'URL 参数转换',
+    icon: ListTree,
+    color: '#de7c28',
+    hint: '输入 URL、查询参数或 JSON 参数对象',
   },
 } satisfies Record<ToolId, unknown>
 export const toolIds = Object.keys(catalog) as ToolId[]

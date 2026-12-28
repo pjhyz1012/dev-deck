@@ -19,3 +19,5 @@ services:
       AI_MODEL: fixture-model
       AI_API_KEY: fixture-key
       SERVICE_BASES: http://fixture:8288/orders,http://fixture:8288/orders-live
+      API_BASES: http://fixture:8288/orders,http://fixture:8288/orders-live
+      API_WRITE_BASES: http://fixture:8288/orders

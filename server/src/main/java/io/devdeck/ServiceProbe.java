@@ -21,13 +21,18 @@ class ServiceProbe {
 
     ServiceProbe(ObjectMapper json, @Value("${deck.service-bases}") String configured) {
         this.json = json;
-        bases = Arrays.stream(configured.split(",")).map(String::strip)
+        bases = parseBases(configured,"SERVICE_BASES");
+    }
+
+    static List<String> parseBases(String configured, String setting) {
+        var bases = Arrays.stream(configured.split(",")).map(String::strip)
             .filter(s -> !s.isEmpty()).map(s -> s.replaceAll("/+$", "")).distinct().toList();
         for (String base : bases) {
             if (!validLink(base) || base.contains("?") || base.contains("#") ||
                     !URI.create(base).normalize().toString().equals(base))
-                throw new IllegalArgumentException("Check SERVICE_BASES: expected exact HTTP(S) base URLs");
+                throw new IllegalArgumentException("Check "+setting+": expected exact HTTP(S) base URLs");
         }
+        return bases;
     }
 
     static boolean validLink(String url) {

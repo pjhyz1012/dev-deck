@@ -1,10 +1,10 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.4.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.5.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、环境管理、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 服务端版 | 个人登录、MySQL、开发中心、环境管理、API 调试、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
@@ -80,6 +80,25 @@ docker compose -f compose.server.yaml up -d --build --wait
 
 「版本对比」默认比较 TEST 与 PROD，可改为其他两列。按服务名对齐，分别比较版本号和 Git 提交号。短号仅匹配前缀、字段缺失和环境未登记会单独标注。「仅看差异」只保留有明确版本或提交差异的行。升级前请备份 MySQL，首次启动服务端时 Flyway 自动创建环境表。
 
+## API 调试（服务端版）
+
+先在「环境管理」中为同一服务登记各环境的基础地址。手动登记也可以使用。管理员通过服务端环境变量分别控制读取与写入，默认全部关闭。示例中的地址请替换为允许调试的实际服务地址，保留服务上下文路径，末尾不带斜杠。
+
+```dotenv
+API_BASES=https://test.example.internal/orders,https://prod.example.internal/orders
+API_WRITE_BASES=https://test.example.internal/orders
+```
+
+已有部署修改 `.env` 后执行 `docker compose -f compose.server.yaml up -d --build --wait`。独立 JAR 通过进程环境变量配置。上面的例子允许测试与生产环境 GET，只允许测试环境写入。健康检查的 `SERVICE_BASES` 不会授予调试权限。
+
+- 目标必须同时属于当前账号的项目、已登记环境和 `API_BASES`。服务端固定基础地址，只接受下级相对路径，不跟随跳转。调试权限覆盖基础地址下的接口，请限定到可调试的业务路径。请勿加入管理接口、未授权网关或工作台自身。
+- 写入还要求该地址在 `API_WRITE_BASES` 中。支持 POST、PUT、PATCH、DELETE。写操作、登记为 PROD 的环境和双环境对比都会先弹出确认框。超时后先核实远端状态，再决定是否重发。
+- 进入「API 调试」，选择项目、服务、环境。路径如 `/v1/orders/{{orderId}}`。请求参数和环境变量均为每行一个 `名称=值`，请求头为每行一个 `名称: 值`。例如在变量中添加 `orderId=1001`。路径变量及参数自动编码，请求头和正文按原值替换。默认按 JSON 校验非空请求体，发送表单或普通文本时显式设置 Content-Type。
+- 支持常用请求头和部分 X- 自定义头，不透传浏览器 Cookie 或工作台会话。目标接口需要认证时，可在请求头使用 `Authorization: Bearer {{token}}` 并在对应环境填写临时变量。最多 32 个请求头，单值不超过 4096 个可打印 ASCII 字符。单次请求体上限 256 KiB，响应体上限 1 MiB，请求超时 15 秒。
+- 同一服务的两个环境可以用 GET 对比状态码和正文。两个环境分别替换变量。JSON 按路径列出差异，忽略对象键顺序，数组按下标对比。数字按原始字面量比较，重复键只比较最后一个值。其他内容按行对比。最多显示 200 处差异。响应以 UTF-8 文本显示，可切换原文和常用响应头。HTTP 错误可转到 AI 助手，先检查内容，再确认发送。
+- cURL 导入支持 POSIX 引号、续行、`-X`、`-H`、`-d`、`--data-raw` 等常用参数，要求完整地址能匹配项目服务。只解析文本，不执行命令或读取本地文件。导出会展开变量，分享前请移除密钥和业务数据。
+- 收藏为明文模板，进入工作台数据库和 JSON 备份，最多 50 条。保存前请检查敏感字段，常见明文凭据会被提示改用变量，匹配规则不能识别所有敏感信息。变量按服务环境和配置版本隔离。变量、最近 30 条请求历史仅在当前页面的项目会话中保留，刷新、切换项目或退出即清除，不自动保存响应。
+
 ## AI 助手（服务端版，可选）
 
 默认关闭。选择公司允许使用的 Chat Completions 兼容服务。在原有 `.env` 中补充以下变量，示例地址和模型名需替换为内网实际值。
@@ -115,7 +134,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.4.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.5.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -137,7 +156,7 @@ java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 | `todo 核对发布单` | 添加待办 |
 | `note 下午联调` | 追加随手记 |
 
-工具箱提供 JSON、XML、SQL 格式化，时间戳转换，Base64、URL 参数及 Unicode 编解码，UUID v4 生成，文本去重排序和 SQL IN 列表生成。用 Ctrl / ⌘ + Enter 执行。切换工具时保留临时输入，关闭该标签或刷新网页后清空。XML 输出会省略声明，格式化可能改变空白，签名报文请保留原文。SQL 工具仅处理文本。
+工具箱提供 JSON、XML、SQL 格式化，时间戳转换，Base64、URL 参数及 Unicode 编解码，UUID v4 生成，文本去重排序、SQL IN 列表生成、JSON 与文本双栏对比、UTF-8 Hex 编解码、基础 HTML 实体转义和 URL 查询参数与 JSON 互转。用 Ctrl / ⌘ + Enter 执行。切换工具时保留临时输入，关闭该标签或刷新网页后清空。XML 输出会省略声明，格式化可能改变空白，签名报文请保留原文。SQL 工具仅处理文本。
 
 ## 本地开发
 
@@ -181,7 +200,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.4.0
+docker save -o devdeck.tar devdeck:0.5.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

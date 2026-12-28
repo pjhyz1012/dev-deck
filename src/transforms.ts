@@ -1,3 +1,4 @@
+import { differences } from './diff.ts'
 import { uid } from './model.ts'
 
 export const modes = {
@@ -11,6 +12,10 @@ export const modes = {
   unicode: ['转 Unicode', '还原文本'],
   xml: ['格式化', '压缩'],
   list: ['文本转 SQL IN', '数字转 SQL IN'],
+  diff: ['JSON 对比', '文本逐行对比'],
+  hex: ['转 Hex', '还原 UTF-8'],
+  html: ['转义', '还原'],
+  query: ['参数转 JSON', 'JSON 转参数'],
 }
 export type ToolId = keyof typeof modes
 
@@ -22,7 +27,7 @@ export function timestamp(text: string) {
     date.toLocaleString('sv-SE', { hour12: false }) + '（本地时间）\n' + date.toISOString() + '（UTC）'
   )
 }
-function jsonFormat(input: string, compact: boolean) {
+export function jsonFormat(input: string, compact: boolean) {
   // Validate with the native parser but keep original tokens, including long IDs and duplicate keys.
   JSON.parse(input)
   const tokens = input.match(/"(?:\\.|[^"\\])*"|[^\s{}[\],:]+|[{}[\],:]/g)!
@@ -67,12 +72,74 @@ function formatXml(text: string, compact: boolean) {
   indent(doc.documentElement, 0)
   return new XMLSerializer().serializeToString(doc)
 }
-export async function transform(id: ToolId, input: string, mode: number) {
+export async function transform(id: ToolId, input: string, mode: number, other = '') {
   if (id !== 'uuid' && !input.length) throw Error('请先输入内容')
   if (input.length > 500000) throw Error('单次输入请控制在 50 万字符以内')
   switch (id) {
     case 'json':
       return jsonFormat(input, !!mode)
+    case 'diff':
+      if (other.length > 500000) throw Error('右侧输入请控制在 50 万字符以内')
+      return differences(input, other, mode ? 'text' : 'json')
+    case 'hex': {
+      if (!mode)
+        return Array.from(new TextEncoder().encode(input), (n) => n.toString(16).padStart(2, '0')).join(
+          ' ',
+        )
+      const hex = input.replace(/\s/g, '')
+      if (!/^[\da-f]+$/i.test(hex) || hex.length % 2) throw Error('请输入偶数位十六进制字符')
+      return new TextDecoder('utf-8', { fatal: true }).decode(
+        Uint8Array.from(hex.match(/../g)!, (part) => parseInt(part, 16)),
+      )
+    }
+    case 'html': {
+      const pairs: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      }
+      if (!mode) return input.replace(/[&<>"']/g, (k) => pairs[k])
+      const back: Record<string, string> = Object.fromEntries(
+        Object.entries(pairs).map(([k, v]) => [v, k]),
+      )
+      return input.replace(
+        /&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g,
+        (k) =>
+          back[k] ??
+          (k === '&apos;'
+            ? "'"
+            : String.fromCodePoint(parseInt(k.slice(k[2] === 'x' ? 3 : 2, -1), k[2] === 'x' ? 16 : 10))),
+      )
+    }
+    case 'query': {
+      if (!mode) {
+        const params = new URLSearchParams(
+          input
+            .trim()
+            .replace(/^.*?\?/, '')
+            .split('#')[0],
+        )
+        const data: Record<string, string | string[]> = Object.create(null)
+        for (const [key, value] of params) {
+          if (data[key] === undefined) data[key] = value
+          else if (typeof data[key] === 'string') data[key] = [data[key], value]
+          else data[key].push(value)
+        }
+        return JSON.stringify(data, null, 2)
+      }
+      const data = JSON.parse(input)
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('请输入参数对象')
+      const params = new URLSearchParams()
+      for (const [key, v] of Object.entries(data))
+        for (const val of Array.isArray(v) ? v : [v]) {
+          if (typeof val === 'object' || (typeof val === 'number' && !Number.isSafeInteger(val)))
+            throw Error('请将嵌套值、小数和长整数改为字符串')
+          params.append(key, String(val))
+        }
+      return params.toString()
+    }
     case 'xml':
       return formatXml(input, !!mode)
     case 'sql': {

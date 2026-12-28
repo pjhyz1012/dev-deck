@@ -2,6 +2,7 @@
 import { nextTick, computed, ref, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 import {
   LayoutDashboard,
+  Send,
   Server,
   Sparkles,
   Activity as ActivityIcon,
@@ -61,7 +62,9 @@ import { api, serverMode, session } from './api'
 import Activity from './components/Activity.vue'
 import Overview from './components/Overview.vue'
 import Assistant from './components/Assistant.vue'
-import { newSession } from './assistant'
+import { newSession, mask } from './assistant'
+import { debugSession } from './request'
+import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
 import Projects from './components/Projects.vue'
 import Environments from './components/Environments.vue'
@@ -79,6 +82,7 @@ const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
   projects: { name: '开发中心', icon: GitBranch },
   environments: { name: '环境管理', icon: Server },
+  debug: { name: 'API 调试', icon: Send },
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
   tasks: { name: '我的待办', icon: SquareCheckBig },
@@ -93,10 +97,21 @@ const projects = ref<InstanceType<typeof Projects>>()
 const dev = useDevelopment(
   () => page.value === 'home' || page.value === 'projects' || dialog.value === 'assistant',
 )
+const debug = ref(debugSession())
 const ai = ref(newSession())
+function askAboutResponse(excerpt: string) {
+  const session = newSession()
+  session.active = true
+  session.draft.question = '根据接口响应分析可能的原因和下一步验证方法。'
+  session.draft.context = mask(excerpt).slice(0, 6000)
+  session.draft.hint = '仅附上状态码和响应片段。请在发送前移除敏感信息。'
+  ai.value = session
+  dialog.value = 'assistant'
+}
 watch(
   () => [dev.selected, dev.project?.revision] as const,
   () => {
+    debug.value = debugSession()
     ai.value = newSession()
   },
 )
@@ -334,7 +349,10 @@ function resetLayout() {
         <small>工作空间</small>
         <template v-for="(p, key) in pages" :key="key">
           <button
-            v-if="key !== 'settings' && (serverMode || (key !== 'projects' && key !== 'environments'))"
+            v-if="
+              key !== 'settings' &&
+              (serverMode || (key !== 'projects' && key !== 'environments' && key !== 'debug'))
+            "
             :title="p.name"
             :class="{ selected: page === key }"
             @click="go(key)"
@@ -397,6 +415,16 @@ function resetLayout() {
         <div v-if="warning" role="alert" class="warning">
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
+        <ApiCenter
+          v-if="serverMode && page === 'debug'"
+          :key="dev.selected"
+          :dev="dev"
+          :workspace="d"
+          :session="debug"
+          @environments="go('environments')"
+          @analyze="askAboutResponse"
+          @message="toast"
+        />
         <Environments
           v-if="serverMode && page === 'environments'"
           :dev="dev"

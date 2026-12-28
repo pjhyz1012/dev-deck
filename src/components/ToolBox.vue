@@ -43,7 +43,7 @@ function fold(value: boolean) {
 
 const emit = defineEmits<{ toggle: [id: string]; recent: [id: string]; message: [msg: string] }>()
 function blank() {
-  return { input: '', output: '', mode: 0, error: '', busy: false }
+  return { input: '', other: '', output: '', mode: 0, error: '', busy: false }
 }
 const tabs = reactive(new Map<ToolId, ReturnType<typeof blank>>())
 const active = ref<ToolId>()
@@ -71,7 +71,7 @@ async function run() {
   state.error = state.output = ''
   state.busy = true
   try {
-    state.output = await transform(active.value, state.input, state.mode)
+    state.output = await transform(active.value, state.input, state.mode, state.other)
   } catch (e) {
     state.error = e instanceof Error ? e.message : '转换失败，请检查输入'
   } finally {
@@ -82,7 +82,8 @@ function swap() {
   const state = current.value!
   state.input = state.output
   state.output = ''
-  if (['url', 'unicode', 'base64', 'json', 'xml'].includes(active.value!)) state.mode = 1 - state.mode
+  if (['url', 'unicode', 'base64', 'json', 'xml', 'hex', 'html', 'query'].includes(active.value!))
+    state.mode = 1 - state.mode
 }
 
 async function copy() {
@@ -185,26 +186,49 @@ function now() {
           <GripVertical />
         </div>
         <div class="source">
-          <header>
-            输出<small>{{ current.error ? '处理失败' : current.output.length + ' 字符' }}</small>
-          </header>
-          <CodePane
-            ref="outputPane"
-            :text="current.error || current.output"
-            readonly
-            :error="!!current.error"
-            :tool="active"
-            :mode="current.mode"
-            :dark="dark"
-            :wrap="wrap"
-            hint="处理结果"
-          />
+          <template v-if="active === 'diff'">
+            <header>
+              对照内容<small>{{ current.other.length }} 字符</small>
+            </header>
+            <CodePane
+              label="对照内容"
+              :text="current.other"
+              :tool="active"
+              :mode="current.mode"
+              :dark="dark"
+              :wrap="wrap"
+              hint="输入待对比内容"
+              @update="current.other = $event"
+              @run="run"
+            />
+          </template>
+          <template v-else>
+            <header>
+              输出<small>{{ current.error ? '处理失败' : current.output.length + ' 字符' }}</small>
+            </header>
+            <CodePane
+              ref="outputPane"
+              :text="current.error || current.output"
+              readonly
+              :error="!!current.error"
+              :tool="active"
+              :mode="current.mode"
+              :dark="dark"
+              :wrap="wrap"
+              hint="处理结果"
+            />
+          </template>
         </div>
       </div>
+      <pre
+        v-if="active === 'diff' && (current.error || current.output)"
+        class="comparison"
+        :class="{ red: current.error }"
+        >{{ current.error || current.output }}</pre>
       <footer>
         <p>仅在本页处理，刷新即清空。Ctrl / ⌘ + Enter 执行</p>
         <i /><button
-          v-if="active !== 'uuid' && active !== 'time'"
+          v-if="active !== 'diff' && active !== 'uuid' && active !== 'time'"
           :disabled="!current.output"
           @click="swap"
         >
@@ -244,6 +268,17 @@ function now() {
   </section>
 </template>
 <style scoped>
+.comparison {
+  max-height: 34vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 15px;
+  background: var(--soft);
+  border-radius: 10px;
+  margin: 0;
+  line-height: 1.8;
+}
 .toolbox {
   gap: 14px;
 }

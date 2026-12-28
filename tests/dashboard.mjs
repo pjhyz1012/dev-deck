@@ -104,6 +104,8 @@ try {
       }),
     )
     .filter((e) => e.id !== 'e32')
+  const debugCalls = []
+  const savedWorkspaces = []
   const sent = []
   let enabled = true
   let rejectNext = false
@@ -115,6 +117,53 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if (path === 'workspace' && req.method() === 'PUT') {
+      savedWorkspaces.push(req.postDataJSON())
+      return route.fulfill({ json: { revision: savedWorkspaces.length + 1 } })
+    }
+    if (path === 'projects/p0/debug')
+      return route.fulfill({
+        json: [
+          {
+            id: 'api1',
+            name: '订单服务',
+            stage: 'TEST',
+            revision: 1,
+            writable: true,
+            base: 'https://test.example.invalid/orders',
+          },
+          {
+            id: 'api2',
+            name: '订单服务',
+            stage: 'PROD',
+            revision: 1,
+            writable: false,
+            base: 'https://prod.example.invalid/orders',
+          },
+        ],
+      })
+    if (path.startsWith('projects/p0/debug/')) {
+      const payload = req.postDataJSON()
+      debugCalls.push(payload)
+      const failed = payload.path === '/missing'
+      const prod = path.endsWith('api2')
+      return route.fulfill({
+        json: {
+          status: failed ? 404 : 200,
+          elapsed: prod ? 95 : 72,
+          bytes: 173,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(
+            failed
+              ? { message: '找不到订单', token: 'hide-me' }
+              : {
+                  code: 200,
+                  data: { orderId: 10086, status: prod ? 'PAID' : 'PENDING', amount: '198.00' },
+                },
+          ),
+        },
+      })
+    }
     if (path === 'projects/p0/environments')
       return route.fulfill({ json: { entries: envs, bases: envs.map((e) => e.base) } })
     if (path.startsWith('projects/p0/environments/') && req.method() === 'POST') {
@@ -169,7 +218,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-040-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-050-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -292,6 +341,67 @@ try {
   await p.getByText('请在项目中填写 Jenkins 任务路径').waitFor()
   await p.getByLabel('首页项目').selectOption('p0')
   await btn('查看构建 #248 日志').waitFor()
+  await btn('API 调试').click()
+  const field = (name) => p.getByLabel(name, { exact: true })
+  await field('请求路径').fill('/v1/orders/{{orderId}}')
+  await field('请求参数').fill('include=items')
+  await btn('环境变量').click()
+  await field('环境变量').fill('orderId=10086\ntoken=private-demo')
+  await btn('请求头').click()
+  await field('请求头').fill('Authorization: Bearer {{token}}')
+  await btn('收藏请求').click()
+  await field('收藏名称').fill('查询订单详情')
+  await btn('保存收藏').click()
+  await btn('发送').click()
+  await p
+    .getByText(/PENDING/)
+    .first()
+    .waitFor()
+  assert.equal(debugCalls[0].path, '/v1/orders/10086?include=items')
+  assert.equal(debugCalls[0].headers.authorization, 'Bearer private-demo')
+  await field('调试环境').selectOption('api2')
+  await btn('环境变量').click()
+  assert.equal(await field('环境变量').inputValue(), '')
+  await field('环境变量').fill('orderId=10086\ntoken=prod-demo')
+  await btn('发送').click()
+  await btn('取消').click()
+  assert.equal(debugCalls.length, 1)
+  await field('调试环境').selectOption('api1')
+  await btn('请求参数').click()
+  await field('对比环境').selectOption('api2')
+  await btn('对比响应').click()
+  await btn('确认发送').click()
+  await p.getByText(/\$\.data\.status/).waitFor()
+  assert.equal(debugCalls[2].headers.authorization, 'Bearer prod-demo')
+  await shot('Api')
+  await checkWidths('debug')
+  await btn('导出 cURL').click()
+  const curl = await field('cURL 命令').inputValue()
+  assert.match(curl, /10086/)
+  await btn('关闭').click()
+  await btn('导入 cURL').click()
+  await field('cURL 命令').fill(curl)
+  await btn('解析导入').click()
+  assert.equal(debugCalls.length, 3)
+  await btn('收藏请求').click()
+  await p.getByText(/请先将凭据/).waitFor()
+  await field('调试环境').selectOption('api2')
+  assert.equal(await field('调试环境').inputValue(), 'api1')
+  await btn('新请求').click()
+  await field('请求路径').fill('/missing')
+  await btn('发送').click()
+  await btn('交给 AI 分析').click()
+  await btn('AI 助手').waitFor()
+  assert.doesNotMatch(await context.inputValue(), /hide-me/)
+  assert.match(await context.inputValue(), /HTTP 404/)
+  await btn('关闭').click()
+  await btn('历史').click()
+  await btn('清空历史').click()
+  await btn('收藏').click()
+  await p.getByRole('button', { name: /^查询订单详情/ }).click()
+  assert.equal(await field('请求路径').inputValue(), '/v1/orders/{{orderId}}')
+  assert.ok(savedWorkspaces.some((snapshot) => snapshot.data.requests?.length === 1))
+  assert.doesNotMatch(JSON.stringify(savedWorkspaces), /private-demo|prod-demo|hide-me/)
   await btn('应用导航').click()
   await shot('Apps')
   await btn('列表视图').click()

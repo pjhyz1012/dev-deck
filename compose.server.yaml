@@ -16,7 +16,7 @@ services:
       retries: 24
     restart: unless-stopped
   server:
-    image: devdeck-server:0.4.0
+    image: devdeck-server:0.5.0
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -41,6 +41,8 @@ services:
       AI_MODEL: ${AI_MODEL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       SERVICE_BASES: ${SERVICE_BASES:-}
+      API_BASES: ${API_BASES:-}
+      API_WRITE_BASES: ${API_WRITE_BASES:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q UP"]
       interval: 5s

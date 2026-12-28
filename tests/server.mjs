@@ -60,7 +60,7 @@ try {
     await btn('追加到随手记').click()
     assert.equal((await persisted).status(), 200)
     const snapshot = await (await page.request.get(origin + 'api/workspace')).json()
-    assert.equal(snapshot.data.note, '确认后的测试摘要\n' + value)
+    assert.equal(snapshot.data.note, value + '\n确认后的测试摘要')
     assert.ok(!JSON.stringify(snapshot).includes('fixture-key'))
     await btn('待合并 MR').click()
     await page.getByText('review workspace', { exact: false }).first().waitFor()

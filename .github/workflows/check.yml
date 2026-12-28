@@ -59,7 +59,9 @@ jobs:
       - name: Generate ephemeral test credentials
         run: |
           for key in DB_ROOT_PASSWORD DB_PASSWORD DECK_PASSWORD; do
-            echo "$key=$(openssl rand -hex 20)" >> "$GITHUB_ENV"
+            value=$(openssl rand -hex 20)
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
           done
       - run: npm ci
       - run: npx playwright install --with-deps chromium

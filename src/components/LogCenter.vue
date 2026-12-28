@@ -25,13 +25,15 @@ import {
   highlight,
   timeline,
   type SourceLine,
+  type Incident,
+  type IncidentTarget,
   type LogEntry,
 } from '../logs'
 import { mask } from '../assistant'
 import IncidentBook from './IncidentBook.vue'
 
 const props = defineProps<{ dev: Development; workspace: Workspace }>()
-const emit = defineEmits<{ analyze: [text: string]; message: [text: string] }>()
+const emit = defineEmits<{ analyze: [text: string, target: IncidentTarget]; message: [text: string] }>()
 const book = ref<InstanceType<typeof IncidentBook>>()
 const records = ref(false)
 const project = props.dev.selected || 'local'
@@ -187,8 +189,21 @@ function ask(row: LogEntry) {
       .join(' ') +
       '\n' +
       row.message,
+    { id: '', stage: stage.value, trace: row.trace },
   )
 }
+function review(item: Incident) {
+  emit(
+    'analyze',
+    [item.stage, item.title, '排查过程：' + item.cause, '现有方案：' + item.solution].join('\n'),
+    { id: item.id, stage: item.stage, trace: item.trace },
+  )
+}
+function open(item: Incident) {
+  records.value = true
+  book.value?.open(item)
+}
+defineExpose({ open })
 function choose(row: LogEntry) {
   selected.value = row
   if (window.innerWidth < 1000) detail.value?.scrollIntoView({ block: 'start' })
@@ -221,6 +236,7 @@ function choose(row: LogEntry) {
       :workspace="workspace"
       :project="project"
       :stage="stage"
+      @analyze="review"
       @message="emit('message', $event)"
     />
     <template v-if="!records">

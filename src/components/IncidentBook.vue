@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BookOpen, Plus, Trash2 } from '@lucide/vue'
+import { BookOpen, Plus, Trash2, Sparkles, SquareCheckBig } from '@lucide/vue'
 import Modal from './Modal.vue'
-import { uid, type Workspace } from '../model'
+import { serverMode } from '../api'
+import { uid, toggleTask, linkTask, removeIncident, type Workspace } from '../model'
 import { stages, type Stage } from '../environments'
 import { type Incident, validIncident } from '../logs'
 
 const props = defineProps<{ show: boolean; workspace: Workspace; project: string; stage: Stage }>()
-const emit = defineEmits<{ message: [text: string] }>()
+const emit = defineEmits<{ analyze: [item: Incident]; message: [text: string] }>()
 const editing = ref<Incident>()
 const search = ref('')
 const all = ref(false)
@@ -35,7 +36,18 @@ function create(trace = '') {
     resolved: false,
   }
 }
-defineExpose({ create })
+function open(item: Incident) {
+  all.value = item.project !== props.project
+  search.value = ''
+  editing.value = { ...item }
+}
+const linked = computed(
+  () => new Map(props.workspace.tasks.filter((t) => t.incidentId).map((t) => [t.incidentId, t])),
+)
+function follow(item: Incident) {
+  if (linkTask(props.workspace, item)) emit('message', '已添加验证待办')
+}
+defineExpose({ create, open })
 function save() {
   const item = editing.value
   if (!item || !validIncident(item)) return
@@ -49,8 +61,12 @@ function save() {
   emit('message', '已更新排查记录')
 }
 function remove(item: Incident) {
-  if (confirm('删除排查记录「' + item.title + '」？'))
-    props.workspace.incidents = records.value.filter((r) => r.id !== item.id)
+  if (
+    confirm(
+      '删除排查记录「' + item.title + '」？' + (linked.value.has(item.id) ? '关联待办将保留。' : ''),
+    )
+  )
+    removeIncident(props.workspace, item.id)
 }
 </script>
 <template>
@@ -69,7 +85,7 @@ function remove(item: Incident) {
       <label class="check"><input type="checkbox" v-model="all" />全部项目</label>
     </div>
     <p v-if="!results.length" class="empty">暂无匹配记录</p>
-    <article v-for="r in results" :key="r.id" class="row">
+    <article v-for="r in results" :key="r.id" class="case">
       <button class="entry" @click="editing = { ...r }">
         <small
           >{{ r.stage }} · {{ r.resolved ? '已解决' : '排查中' }} ·
@@ -80,7 +96,21 @@ function remove(item: Incident) {
         <span v-if="r.cause">原因 · {{ r.cause }}</span
         ><span v-if="r.solution">方案 · {{ r.solution }}</span>
       </button>
-      <button class="icon" :aria-label="'删除记录 ' + r.title" @click="remove(r)"><Trash2 /></button>
+      <div class="row wrap">
+        <label class="check" v-if="linked.has(r.id)"
+          ><input
+            type="checkbox"
+            :checked="linked.get(r.id)?.done"
+            @change="toggleTask(linked.get(r.id)!)"
+          />{{ linked.get(r.id)?.done ? '验证待办已完成' : '验证待办未完成' }}</label
+        >
+        <button v-else @click="follow(r)"><SquareCheckBig />转为待办</button>
+        <button v-if="serverMode && r.project === project" @click="emit('analyze', r)">
+          <Sparkles />AI 复核
+        </button>
+        <i />
+        <button class="icon" :aria-label="'删除记录 ' + r.title" @click="remove(r)"><Trash2 /></button>
+      </div>
     </article>
   </section>
   <Modal v-if="editing" title="排查记录" @close="editing = undefined">
@@ -117,6 +147,15 @@ function remove(item: Incident) {
   </Modal>
 </template>
 <style scoped>
+.case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.case + .case {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
 .entry {
   flex: 1;
   flex-direction: column;

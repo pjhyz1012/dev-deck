@@ -12,6 +12,7 @@ const emit = defineEmits<{
   close: []
   task: [text: string]
   note: [text: string]
+  record: [text: string]
   diagnose: [build: Build]
   projects: []
   search: []
@@ -34,6 +35,7 @@ function add() {
       :session="ai"
       :tasks="tasks"
       :dev="dev"
+      @record="emit('record', $event)"
       @note="emit('note', $event)"
     />
     <template v-else>

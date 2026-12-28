@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.6.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.6.1 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -93,6 +93,12 @@ docker compose -f compose.server.yaml up -d --build --wait
 - 日志正文不自动写入数据库或备份，离开日志中心或切换项目会清空结果。预览会尝试遮盖常见凭据，原文仍可能含敏感信息。服务端版点「交给 AI 分析」将选中事件的解析内容带入助手草稿（最多 6000 字符），草稿会留在助手会话中。请人工核对后再确认发送。
 - 「记录排查」仅预填环境和 TraceId。标题、排查过程和方案由用户填写，可编辑、标记已解决、搜索和删除。最多 100 条，明文存入个人工作台及其备份。删除项目后可在「全部项目」中查找和清理历史记录。
 
+### 从日志到验证待办
+
+1. 在「日志中心」打开事件详情，点「记录排查」填写问题与解决方案。服务端版也可先点「交给 AI 分析」，核对发送预览，获得回答后点「写入排查草稿」，填写标题再确认保存。
+2. 在「排查记录」里点「转为待办」。每条记录最多关联一个验证待办，默认标题含环境与问题标题，后续可独立修改。可在记录下方勾选，也可在首页或「我的待办」处理。点击待办旁的书本图标可以返回原记录。待办完成与故障解决分别确认。删除任一方都会保留另一方。
+3. 服务端版可在当前项目的记录上点「AI 复核」。发送前可编辑环境、标题、排查过程和已有方案组成的参考资料，未自动附加原始日志或 TraceId 字段。可编辑回答后追加到方案草稿，合计超过 2000 字会提示先缩短。取消草稿不会改动原记录。排查记录和待办标题会进入明文备份，请核实内容并移除凭据。
+
 ### 可选的 Loki 在线查询（服务端版）
 
 未配置时只开放本地导入。先在开发中心创建项目，在「日志中心 → 如何接入在线日志？」中复制项目 ID。服务端 `.env` 示例：
@@ -151,7 +157,7 @@ AI_API_KEY=
 
 问题最多 2000 字符，资料最多 12000 字符。先编辑资料，再预览和确认发送。浏览器尝试隐藏常见凭证，无法覆盖所有敏感信息，发送前请人工检查。服务端只将问题、预览的资料和对应的固定任务提示发给配置的模型。不会自动附带随手记、其他项目或工作台备份。模型网关可能按自身策略留存内容。
 
-对话暂存在页面内，刷新、退出或切换项目会清空。可编辑、复制回答，点击「追加到随手记」才将当前显示的结果写入工作台。AI 助手不执行命令或触发构建。原「工作概览」中的 DevAgent 诊断使用独立的服务和确认流程，两者可单独配置。
+对话暂存在页面内，刷新、退出或切换项目会清空。可编辑、复制回答，手动追加到随手记，或在日志分析和排查复核后写入草稿并确认保存。AI 助手不执行命令或触发构建。原「工作概览」中的 DevAgent 诊断使用独立的服务和确认流程，两者可单独配置。
 
 ## 已有 MySQL 或内网离线部署
 
@@ -163,7 +169,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.6.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.6.1 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -229,7 +235,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.6.0
+docker save -o devdeck.tar devdeck:0.6.1
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

@@ -65,6 +65,7 @@ import Overview from './components/Overview.vue'
 import Assistant from './components/Assistant.vue'
 import { newSession, mask } from './assistant'
 import { debugSession } from './request'
+import type { Incident, IncidentTarget } from './logs'
 import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
@@ -102,9 +103,51 @@ const dev = useDevelopment(
 )
 const debug = ref(debugSession())
 const ai = ref(newSession())
-function askAboutResponse(excerpt: string, logs = false) {
+const logCenter = ref<InstanceType<typeof LogCenter>>()
+async function showIncident(item: Incident) {
+  if (item.project !== dev.selected && dev.list.some((p) => p.id === item.project))
+    dev.choose(item.project)
+  go('logs')
+  await nextTick()
+  logCenter.value?.open(item)
+}
+function fromTask(id: string) {
+  const item = d.value.incidents?.find((r) => r.id === id)
+  if (item) void showIncident(item)
+}
+function fromAnswer(text: string) {
+  const target = ai.value.draft.incident
+  if (!target) return
+  const saved = d.value.incidents?.find((r) => r.id === target.id)
+  if (target.id && !saved) {
+    ai.value.draft.error = '原排查记录已删除，请复制回答后重新建档。'
+    return
+  }
+  const item: Incident = saved
+    ? { ...saved }
+    : {
+        ...target,
+        id: uid(),
+        project: dev.selected || 'local',
+        updated: Date.now(),
+        title: '',
+        resolved: false,
+        solution: '',
+        cause: '',
+      }
+  const next = [item.solution, 'AI 建议（待核实）\n' + mask(text.trim())].filter(Boolean).join('\n\n')
+  if (next.length > 2000) {
+    ai.value.draft.error = '现有方案与回答合计超过 2000 字，请先编辑并缩短回答。'
+    return
+  }
+  item.solution = next
+  ai.value.draft.error = ''
+  void showIncident(item)
+}
+function askAboutResponse(excerpt: string, logs?: IncidentTarget) {
   const session = newSession()
   session.active = true
+  session.draft.incident = logs
   session.draft.question = logs
     ? '请根据日志区分异常现象与可能的根因，列出证据、验证步骤和修复建议。'
     : '根据接口响应分析可能的原因和下一步验证方法。'
@@ -112,6 +155,10 @@ function askAboutResponse(excerpt: string, logs = false) {
   session.draft.hint = logs
     ? '仅附所选日志片段。请在发送前移除敏感信息。'
     : '仅附上状态码和响应片段。请在发送前移除敏感信息。'
+  if (logs?.id) {
+    session.draft.question = '复核此排查记录，列出缺失的证据、可执行的验证步骤和回归检查项。'
+    session.draft.hint = '仅附环境、标题、排查过程和已有方案，请核对后发送。'
+  }
   ai.value = session
   dialog.value = 'assistant'
 }
@@ -423,11 +470,12 @@ function resetLayout() {
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
         <LogCenter
+          ref="logCenter"
           v-if="page === 'logs'"
           :key="dev.selected"
           :dev="dev"
           :workspace="d"
-          @analyze="askAboutResponse($event, true)"
+          @analyze="askAboutResponse"
           @message="toast"
         />
         <ApiCenter
@@ -547,7 +595,7 @@ function resetLayout() {
                     前往应用导航，收藏常用应用
                   </button>
                 </template>
-                <TaskList v-else-if="key === 'tasks'" :tasks="d.tasks" compact />
+                <TaskList v-else-if="key === 'tasks'" :tasks="d.tasks" @incident="fromTask" compact />
                 <template v-else-if="key === 'tools'">
                   <div class="tools-grid">
                     <button class="tool-btn" v-for="id in favorites" :key="id" @click="action(id)">
@@ -667,7 +715,9 @@ function resetLayout() {
           @toggle="toggle(d.pins, $event)"
           @message="toast"
         />
-        <article v-if="page === 'tasks'" class="panel"><TaskList :tasks="d.tasks" /></article>
+        <article v-if="page === 'tasks'" class="panel">
+          <TaskList :tasks="d.tasks" @incident="fromTask" />
+        </article>
         <article v-if="page === 'note'" class="panel stack">
           <header>
             <h2>随手记</h2>
@@ -726,6 +776,7 @@ function resetLayout() {
       v-if="dialog === 'assistant'"
       :context="pages[page].name"
       :ai="ai"
+      @record="fromAnswer"
       @note="addNote"
       :dev="dev"
       :tasks="d.tasks"

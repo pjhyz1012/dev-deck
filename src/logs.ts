@@ -21,6 +21,7 @@ export type Incident = {
   resolved: boolean
   updated: number
 }
+export type IncidentTarget = Pick<Incident, 'stage' | 'trace' | 'id'>
 export function validIncident(r: Incident) {
   return (
     !!r &&

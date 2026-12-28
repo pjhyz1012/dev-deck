@@ -37,6 +37,21 @@ export interface Task {
   title: string
   done: boolean
   completedAt?: number
+  incidentId?: string
+}
+export function linkTask(workspace: Workspace, item: Incident) {
+  if (workspace.tasks.some((t) => t.incidentId === item.id)) return false
+  workspace.tasks.unshift({
+    id: uid(),
+    title: '验证 ' + item.stage + ' · ' + item.title,
+    done: false,
+    incidentId: item.id,
+  })
+  return true
+}
+export function removeIncident(workspace: Workspace, id: string) {
+  for (const task of workspace.tasks) if (task.incidentId === id) delete task.incidentId
+  workspace.incidents = workspace.incidents?.filter((r) => r.id !== id)
 }
 export function toggleTask(task: Task, now = Date.now()) {
   task.done = !task.done
@@ -183,6 +198,10 @@ export function restore(json: string, toolIds: string[]): Workspace {
     )
   )
     throw Error('待办数据无效')
+  const links = data.tasks.flatMap((t) => (t.incidentId === undefined ? [] : [t.incidentId]))
+  const records = new Set(data.incidents?.map((r) => r.id))
+  if (new Set(links).size !== links.length || links.some((id) => !records.has(id)))
+    throw Error('待办关联的排查记录无效或重复')
   if (!validList(data.recent, [...toolIds, ...data.apps.map((a) => a.id)]) || data.recent.length > 8)
     throw Error('最近使用列表无效')
   return data

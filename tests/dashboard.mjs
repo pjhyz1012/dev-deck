@@ -243,7 +243,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-060-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-061-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -460,6 +460,22 @@ try {
   await btn('保存记录').click()
   await btn('排查记录 (1)').click()
   await p.getByText('订单回调异常').waitFor()
+  await btn('AI 复核').click()
+  assert.match(await context.inputValue(), /调整连接池并回归/)
+  assert.doesNotMatch(await context.inputValue(), /tr-1024|demo-private/)
+  await btn('预览发送内容').click()
+  await btn('确认发送').click()
+  await btn('编辑回答').click()
+  await field('编辑回答').fill('检查回调重试 token=hidden-private')
+  await btn('写入排查草稿').click()
+  assert.match(await field('解决方案').inputValue(), /调整连接池并回归[\s\S]+检查回调重试/)
+  assert.doesNotMatch(await field('解决方案').inputValue(), /hidden-private/)
+  await btn('取消').click()
+  await p.getByText('订单回调异常').click()
+  assert.equal(await field('解决方案').inputValue(), '调整连接池并回归')
+  await btn('取消').click()
+  await btn('转为待办').click()
+  await p.getByLabel('验证待办未完成').check()
   await checkWidths('records')
   await btn('日志检索').click()
   await field('日志环境').selectOption('PROD')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parseLocal, parseLog, exception, timeline, highlight } from '../src/logs.ts'
-import { initial, restore } from '../src/model.ts'
+import { initial, restore, linkTask, removeIncident } from '../src/model.ts'
 
 test('Java exceptions attach to the originating event and expose deepest cause', () => {
   const rows = parseLocal(
@@ -64,4 +64,32 @@ test('Incident backups validate state, size and IDs and keep old workspaces comp
     [null],
   ])
     assert.throws(() => read(invalid))
+})
+
+test('Verification tasks retain their own state and survive unlinking', () => {
+  const incident = {
+    id: 'case1',
+    title: '订单',
+    trace: 't42',
+    project: 'p',
+    stage: 'TEST',
+    resolved: false,
+    updated: 1,
+    cause: '',
+    solution: '',
+  }
+  const w = { ...initial(), pins: [], incidents: [incident] }
+  assert.ok(linkTask(w, incident))
+  assert.equal(linkTask(w, incident), false)
+  const roundtrip = () => restore(JSON.stringify(w), [])
+  assert.equal(roundtrip().tasks[0].incidentId, incident.id)
+  w.tasks.push({ ...w.tasks[0], id: 'copy' })
+  assert.throws(roundtrip)
+  w.tasks.pop()
+  w.tasks[0].incidentId = 'bad'
+  assert.throws(roundtrip)
+  w.tasks[0].incidentId = incident.id
+  removeIncident(w, incident.id)
+  assert.equal(roundtrip().tasks[0].incidentId, undefined)
+  assert.equal(roundtrip().tasks[0].title, '验证 TEST · 订单')
 })

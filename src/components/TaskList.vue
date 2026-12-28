@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Circle, CheckCircle2, Trash2, Plus, Pencil, Check } from '@lucide/vue'
+import { Circle, CheckCircle2, Trash2, Plus, Pencil, Check, BookOpen } from '@lucide/vue'
 import { uid, toggleTask, type Task } from '../model'
 const props = defineProps<{ tasks: Task[]; compact?: boolean }>()
+defineEmits<{ incident: [id: string] }>()
 const title = ref('')
 const edit = ref('')
 const draft = ref('')
@@ -60,6 +61,15 @@ function beginEdit(item: Task) {
           :aria-pressed="item.done"
         >
           <CheckCircle2 v-if="item.done" /><Circle v-else /><span>{{ item.title }}</span>
+        </button>
+        <button
+          v-if="item.incidentId"
+          class="icon"
+          :aria-label="'查看排查记录 ' + item.title"
+          title="查看排查记录"
+          @click="$emit('incident', item.incidentId)"
+        >
+          <BookOpen />
         </button>
         <button class="icon task-action" aria-label="编辑待办" @click="beginEdit(item)">
           <Pencil />

@@ -1,4 +1,5 @@
 import type { Build, Change } from './development'
+import type { IncidentTarget } from './logs'
 import type { Task } from './model'
 
 export const modes = {
@@ -19,6 +20,7 @@ export function draft(mode: Mode) {
   return {
     mode,
     question: prompts[mode],
+    incident: undefined as IncidentTarget | undefined,
     context: '',
     build: 0,
     logAdded: false,

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import {
   Bell,
+  FileText,
   CheckCheck,
   GitMerge,
   Server,
@@ -20,7 +21,14 @@ import { serverMode } from '../api'
 
 const props = defineProps<{ box: Inbox; saving: boolean }>()
 const emit = defineEmits<{ open: [notice: Notice] }>()
-const icons = { build: Hammer, review: GitMerge, service: Server, release: Rocket, task: SquareCheckBig }
+const icons = {
+  report: FileText,
+  build: Hammer,
+  review: GitMerge,
+  service: Server,
+  release: Rocket,
+  task: SquareCheckBig,
+}
 const kind = ref('')
 const mode = ref('收件箱')
 const query = ref('')

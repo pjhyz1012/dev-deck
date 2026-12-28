@@ -256,6 +256,35 @@ class IntegrationTest {
                 .with(csrf())).andExpect(status().isNoContent());
     }
 
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void automaticReportsRunOnceAndStayPrivate(@Autowired Reports reports,@Autowired Notifications notifications) throws Exception {
+        var actor=user("operator");
+        String path="/api/reports";
+        String payload=json.writeValueAsString(new Reports.Settings(0,true,true,"18:00",true,5,"17:30","",true));
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(put(path+"/settings").with(actor).contentType("application/json").content(payload))
+            .andExpect(status().isForbidden());
+        mvc.perform(put(path+"/settings").with(user("guest")).with(csrf()).contentType("application/json").content(payload))
+            .andExpect(status().isForbidden());
+        mvc.perform(put(path+"/settings").with(actor).with(csrf()).contentType("application/json").content(payload.replace("18:00","28:90")))
+            .andExpect(status().isBadRequest());
+        mvc.perform(put(path+"/settings").with(actor).with(csrf()).contentType("application/json").content(payload))
+            .andExpect(jsonPath("$.revision").value(1));
+        mvc.perform(put(path+"/settings").with(actor).with(csrf()).contentType("application/json").content(payload))
+            .andExpect(status().isConflict());
+        var now=java.time.Instant.parse("2026-12-25T10:00:00Z");
+        int sent=sentHooks.get();
+        reports.runDue(now);
+        reports.runDue(now.plusSeconds(60));
+        assertEquals(sent,sentHooks.get());
+        assertEquals(2,notifications.list(()->"operator").items().stream().filter(i->i.kind().equals("report")).count());
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.entries.length()").value(2))
+           .andExpect(jsonPath("$.entries[0].automatic").value(true));
+        mvc.perform(get(path).with(user("guest"))).andExpect(jsonPath("$.entries.length()").value(0))
+           .andExpect(jsonPath("$.settings.daily").value(false));
+    }
+
     @Test void statusExposesCountsWithoutSecrets() throws Exception {
         String path="/api/system/status";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());

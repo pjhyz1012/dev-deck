@@ -63,6 +63,15 @@ class Notifications {
             db.update("INSERT INTO notification_inbox(owner_id,payload) VALUES(?,?)",name,payload);
     }
 
+    synchronized void report(String name, Reports.Entry item) throws Exception {
+        var current=read(name);
+        var items=new ArrayList<>(current.items());
+        items.addFirst(new Notice(UUID.randomUUID().toString(),"report","工作报告已生成",item.title(),
+                "",item.id(),item.at(),true,false));
+        save(name,new Inbox(items.stream().limit(200).toList(),current.cursors(),current.checked(),
+                current.issues(),current.failedHooks()));
+    }
+
     @GetMapping
     synchronized View list(Principal user) throws Exception {
         var box=read(user.getName());

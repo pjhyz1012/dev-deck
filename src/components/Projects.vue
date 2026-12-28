@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, nextTick, toRefs } from 'vue'
 import {
   Plus,
+  Sparkles,
   GitBranch,
   Pencil,
   RefreshCw,
@@ -16,6 +17,10 @@ import {
 import { api } from '../api'
 import { checkUrl } from '../model'
 import Modal from './Modal.vue'
+import BuildTrend from './BuildTrend.vue'
+import ChangeDetails from './ChangeDetails.vue'
+import { faultContext } from '../insights'
+import type { Change } from '../development'
 
 import {
   type Project,
@@ -25,6 +30,25 @@ import {
   duration,
   shortDate,
 } from '../development'
+const emit = defineEmits<{ ask: [kind: 'change' | 'fault', text: string] }>()
+const inspecting = ref<Change>()
+function review(text: string) {
+  inspecting.value = undefined
+  emit('ask', 'change', text)
+}
+function troubleshoot() {
+  if (!current.value || !project.value) return
+  const report = view.value === 'diagnosis'
+  const context = faultContext(
+    project.value.name,
+    current.value,
+    builds.value,
+    report ? diagnosis.value?.report || '' : log.value,
+    report,
+  )
+  close()
+  emit('ask', 'fault', context)
+}
 const props = defineProps<{ dev: Development }>()
 const { list, selected, project, connections, tab, loading, failure } = toRefs(props.dev)
 const builds = computed(() => props.dev.streams.builds)
@@ -215,6 +239,7 @@ onBeforeUnmount(close)
           <small>成功率 {{ dev.rate === null ? '—' : dev.rate + '%' }}</small
           ><small :class="{ red: dev.alerts.length }">异常 {{ dev.alerts.length }}</small>
         </div>
+        <BuildTrend :builds="builds" @open="open($event, 'log')" />
         <div v-if="builds.length" class="build-columns">
           <span>构建编号</span><span>状态</span><span>开始时间</span><span>耗时</span><span>操作</span>
         </div>
@@ -250,6 +275,9 @@ onBeforeUnmount(close)
           <div class="grow">
             {{ c.title }}<small>{{ c.author }} · {{ new Date(c.date).toLocaleString() }}</small>
           </div>
+          <button class="inspect" :aria-label="'分析变更 ' + c.number" @click="inspecting = c">
+            变更分析
+          </button>
           <a
             v-if="checkUrl(c.url)"
             :href="c.url"
@@ -261,6 +289,14 @@ onBeforeUnmount(close)
         </div>
       </template>
     </article>
+    <ChangeDetails
+      v-if="inspecting && project && tab !== 'builds'"
+      :kind="tab"
+      :change="inspecting"
+      :project="project"
+      @close="inspecting = undefined"
+      @ask="review"
+    />
     <Modal
       v-if="editor"
       :title="editor.id ? '编辑项目' : '新建项目'"
@@ -351,11 +387,26 @@ onBeforeUnmount(close)
           <button class="primary" :disabled="busy" @click="poll(true)">确认发起诊断</button>
         </footer>
       </template>
+      <footer v-if="view === 'log' ? log.trim() : diagnosis?.report">
+        <button @click="troubleshoot"><Sparkles />AI 故障排查</button>
+      </footer>
       <p v-if="error" class="red" role="alert">{{ error }}</p>
     </Modal>
   </section>
 </template>
 <style scoped>
+.inspect {
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+  flex: none;
+}
+.entry.row {
+  flex-wrap: wrap;
+}
+.entry.row > .grow {
+  min-width: min(100%, 110px);
+}
 .development {
   gap: 14px;
 }

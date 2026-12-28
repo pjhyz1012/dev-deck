@@ -36,6 +36,20 @@ createServer(async (req, res) => {
   }
   if (path === '/job/team/job/sample/6/api/json' && req.method === 'GET')
     return json({ number: 6, result: 'SUCCESS', building: false, timestamp: 1700000000000 })
+  if (
+    [
+      '/api/v4/projects/42/repository/commits/abc123/diff',
+      '/api/v4/projects/42/merge_requests/11/diffs',
+    ].includes(path)
+  ) {
+    return json([
+      {
+        new_path: 'schema.sql',
+        new_file: true,
+        diff: '@@ -0,0 +1,2 @@\n+fixture-secret-line\n+example',
+      },
+    ])
+  }
   if (path === '/api/v4/projects/42/repository/commits') {
     return json([
       { short_id: 'abc123', title: 'fix workflow', author_name: 'test', committed_date: '2026-01-01' },

@@ -130,6 +130,57 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if (path === 'projects/p0/changes/merges/124')
+      return route.fulfill({
+        json: {
+          files: [
+            {
+              path: 'src/OrderController.java',
+              from: '',
+              added: 34,
+              removed: 12,
+              incomplete: false,
+              action: '修改',
+            },
+            {
+              path: 'db/migrations/V2__order.sql',
+              from: '',
+              added: 12,
+              removed: 0,
+              incomplete: false,
+              action: '新增',
+            },
+          ],
+          limited: false,
+        },
+      })
+    if (path === 'reports')
+      return route.fulfill({
+        json:
+          req.method() === 'GET'
+            ? {
+                settings: {
+                  revision: 0,
+                  daily: false,
+                  weekdays: true,
+                  dailyTime: '18:00',
+                  weekly: false,
+                  weekday: 5,
+                  weeklyTime: '17:30',
+                  project: '',
+                  inbox: true,
+                },
+                entries: [],
+                failed: false,
+              }
+            : {
+                id: 'generated',
+                title: '工作周报 · 2026-12-28 至 2026-12-28',
+                at: +time,
+                body: '个人完成（1）\n- 同步测试环境配置\n\n团队动态 · API 网关\n- 优化网关路由的缓存更新',
+                automatic: false,
+              },
+      })
     if (path === 'system/status')
       return route.fulfill({
         json: [
@@ -309,7 +360,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-100-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-110-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -418,6 +469,30 @@ try {
   await btn('关闭').click()
   await checkWidths('projects')
   await shot('Projects')
+  await btn('趋势查看构建 #248').click()
+  await p.getByText(/Finished: FAILURE/).waitFor()
+  await btn('AI 故障排查').click()
+  assert.match(await context.inputValue(), /上一次成功构建 #247/)
+  await btn('关闭').click()
+  await btn('待合并 MR').click()
+  await btn('分析变更 !124').click()
+  await p.getByText(/涉及数据库变更/).waitFor()
+  await shot('Change')
+  await btn('AI 评审建议').click()
+  assert.match(await context.inputValue(), /OrderController/)
+  assert.equal(sent.length, 3)
+  await btn('关闭').click()
+  await btn('最近构建').click()
+  await btn('工作报告').click()
+  await btn('生成周报').click()
+  await p.getByLabel('报告正文').waitFor()
+  await p.getByLabel('日报', { exact: true }).check()
+  await checkWidths('reports')
+  await shot('Reports')
+  await btn('AI 润色').click()
+  assert.match(await context.inputValue(), /个人完成/)
+  assert.equal(sent.length, 3)
+  await btn('关闭').click()
   await btn('环境管理').click()
   await btn('订单服务 TEST').waitFor()
   await shot('Environments')

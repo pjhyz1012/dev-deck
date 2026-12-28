@@ -8,6 +8,7 @@ export const categories = {
   service: '服务健康',
   release: '发布计划',
   task: '待办',
+  report: '工作报告',
 }
 export type Notice = {
   id: string

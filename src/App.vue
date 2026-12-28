@@ -11,6 +11,7 @@ import {
 } from 'vue'
 import {
   LayoutDashboard,
+  FileText,
   Rocket,
   Bell,
   Library,
@@ -90,6 +91,7 @@ import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
 import Projects from './components/Projects.vue'
+import Reports from './components/Reports.vue'
 import Environments from './components/Environments.vue'
 async function logout() {
   if (saving.value || (warning.value && !confirm('存在未保存的修改，确认退出并放弃这些修改？'))) return
@@ -127,6 +129,7 @@ const pages = {
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
   knowledge: { name: '知识库', icon: Library },
+  reports: { name: '工作报告', icon: FileText },
   inbox: { name: '消息中心', icon: Bell },
   tasks: { name: '我的待办', icon: SquareCheckBig },
   note: { name: '随手记', icon: StickyNote },
@@ -205,6 +208,24 @@ function fromAnswer(text: string) {
   ai.value.draft.error = ''
   void showIncident(item)
 }
+function askInsight(kind: 'change' | 'fault' | 'report', text: string) {
+  const session = newSession()
+  session.active = true
+  session.draft.question = {
+    change:
+      '根据文件变更清单识别影响范围和依赖关系，给出按优先级排列的评审问题、回归测试及回滚检查。没有代码正文，所有推断都需注明依据和不确定性。',
+    fault:
+      '结合异常证据和历史构建，对故障原因按可能性排序，区分事实与假设。针对每种原因给出验证方法、修复建议和回归检查。',
+    report:
+      '请将下方草稿整理为简洁的工作报告，保留日期、统计口径和数据缺口，区分个人完成和团队动态，不要编造进度。',
+  }[kind]
+  const context = mask(text)
+  session.draft.context = context.slice(0, 12000)
+  session.draft.hint =
+    (context.length > 12000 ? '已截取前 12000 个字符。' : '') + '请在预览前检查资料并删除敏感内容。'
+  ai.value = session
+  dialog.value = 'assistant'
+}
 function askAboutResponse(excerpt: string, logs?: IncidentTarget) {
   const session = newSession()
   session.active = true
@@ -256,7 +277,13 @@ const pending = ref<Workspace>()
 const now = ref(new Date())
 const inbox = useInbox(d, now)
 const taskPage = ref<InstanceType<typeof TaskList>>()
+const reportTarget = ref('')
 async function openNotice(n: Notice) {
+  if (n.kind === 'report') {
+    reportTarget.value = n.target
+    go('reports')
+    return
+  }
   if (n.kind === 'task') {
     if (!d.value.tasks.some((t) => t.id === n.target)) return toast('该待办已删除')
     go('tasks')
@@ -358,6 +385,7 @@ onUnmounted(() => {
   darkSystem.removeEventListener('change', systemChange)
 })
 function go(key: Page) {
+  if (key !== 'reports') reportTarget.value = ''
   if (key !== 'knowledge') seed.value = undefined
   page.value = key
   menuOpen.value = false
@@ -527,7 +555,11 @@ async function applyBackup() {
             v-if="
               key !== 'settings' &&
               (serverMode ||
-                (key !== 'projects' && key !== 'environments' && key !== 'debug' && key !== 'releases'))
+                (key !== 'reports' &&
+                  key !== 'projects' &&
+                  key !== 'environments' &&
+                  key !== 'debug' &&
+                  key !== 'releases'))
             "
             :aria-label="key === 'inbox' ? '消息中心' : undefined"
             :title="p.name"
@@ -645,7 +677,15 @@ async function applyBackup() {
           :key="dev.selected"
           @projects="go('projects')"
         />
-        <Projects v-if="page === 'projects'" ref="projects" :dev="dev" />
+        <Reports
+          v-if="serverMode && page === 'reports'"
+          :dev="dev"
+          :saving="saving || !!warning"
+          :target="reportTarget"
+          @message="toast"
+          @ask="askInsight('report', $event)"
+        />
+        <Projects @ask="askInsight" v-if="page === 'projects'" ref="projects" :dev="dev" />
         <template v-if="page === 'home'">
           <template v-if="serverMode">
             <div class="welcome-line row wrap">

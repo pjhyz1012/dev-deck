@@ -50,13 +50,11 @@ try {
     await page.getByText('读取成功', { exact: true }).nth(1).waitFor()
     const original = await (await page.request.get(origin + 'api/workspace')).json()
     const imported = { ...original.data, note: 'imported content' }
-    await page
-      .locator('[type=file]')
-      .setInputFiles({
-        name: 'legacy.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(imported)),
-      })
+    await page.locator('[type=file]').setInputFiles({
+      name: 'legacy.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(imported)),
+    })
     await btn('确认替换').click()
     await label('随手记').waitFor()
     assert.equal(await label('随手记').inputValue(), 'imported content')
@@ -70,6 +68,22 @@ try {
       (await (await page.request.get(origin + 'api/workspace/previous')).json()).note,
       'imported content',
     )
+    await btn('工作报告').click()
+    await btn('生成日报').click()
+    await label('报告正文').waitFor()
+    assert.match(await label('报告正文').inputValue(), /工作日报/)
+    await btn('生成周报').click()
+    await page.waitForFunction(() =>
+      document.querySelector('textarea[aria-label="报告正文"]')?.value.includes('工作周报'),
+    )
+    await label('日报时间').fill('16:45')
+    await btn('保存定时设置').click()
+    await page.getByText('已保存定时设置').waitFor()
+    await page.reload()
+    await btn('工作报告').click()
+    await label('日报时间').waitFor()
+    assert.equal(await label('日报时间').inputValue(), '16:45')
+    assert.equal(await page.locator('.reports .history button').count(), 2)
     await btn('发布管理').click()
     await btn('新建计划').click()
     await label('计划名称').fill('联调发布')
@@ -177,6 +191,9 @@ try {
     await btn('开发中心').click()
     await btn('最近提交').click()
     await page.getByText('fix workflow', { exact: false }).first().waitFor()
+    await btn('分析变更 abc123').click()
+    await page.getByText('schema.sql', { exact: true }).waitFor()
+    await btn('关闭').click()
     await btn('工作助手').click()
     await btn('AI 助手').click()
     await btn('提交总结').click()
@@ -196,6 +213,9 @@ try {
     assert.ok(!JSON.stringify(snapshot).includes('fixture-key'))
     await btn('待合并 MR').click()
     await page.getByText('review workspace', { exact: false }).first().waitFor()
+    await btn('分析变更 !11').click()
+    await page.getByText('schema.sql', { exact: true }).waitFor()
+    await btn('关闭').click()
     await btn('最近构建').click()
     await btn('日志').click()
     await page.getByText('开始结束', { exact: true }).waitFor()

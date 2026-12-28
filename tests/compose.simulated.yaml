@@ -10,6 +10,8 @@ services:
     environment:
       GITLAB_URL: http://fixture:8288
       GITLAB_TOKEN: fixture
+      GITLAB_REVIEWER: fixture
+      NOTIFY_INTERVAL_SECONDS: "0"
       JENKINS_URL: http://fixture:8288
       JENKINS_USER: fixture
       JENKINS_TOKEN: fixture

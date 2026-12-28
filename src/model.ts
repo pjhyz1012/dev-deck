@@ -39,6 +39,8 @@ export interface Task {
   title: string
   done: boolean
   completedAt?: number
+  dueAt?: number
+  reminder?: 'read' | 'archive'
   incidentId?: string
 }
 export function linkTask(workspace: Workspace, item: Incident) {
@@ -196,6 +198,10 @@ export function restore(json: string, toolIds: string[]): Workspace {
       (t) =>
         label(t.title, 160) &&
         typeof t.done === 'boolean' &&
+        (t.dueAt === undefined ||
+          (Number.isSafeInteger(t.dueAt) && t.dueAt > 0 && t.dueAt <= 8640000000000000)) &&
+        (t.reminder === undefined ||
+          (t.dueAt !== undefined && ['read', 'archive'].includes(t.reminder))) &&
         (t.completedAt === undefined ||
           (t.done &&
             Number.isSafeInteger(t.completedAt) &&

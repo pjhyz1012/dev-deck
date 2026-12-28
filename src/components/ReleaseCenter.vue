@@ -209,7 +209,11 @@ function write(id: string, text?: string) {
   notes.value = text === undefined ? p.notes : [p.notes, text].filter(Boolean).join('\n\n')
   error.value = ''
 }
-defineExpose({ write })
+function selectPlan(id: string) {
+  query.value = filter.value = ''
+  selected.value = id
+}
+defineExpose({ write, selectPlan })
 function saveNotes() {
   if (notes.value === undefined || notes.value.length > 6000) return
   try {

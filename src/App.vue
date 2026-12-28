@@ -12,6 +12,7 @@ import {
 import {
   LayoutDashboard,
   Rocket,
+  Bell,
   Library,
   Logs,
   Send,
@@ -68,6 +69,8 @@ import AppEditor from './components/AppEditor.vue'
 import ToolBox from './components/ToolBox.vue'
 import Palette from './components/Palette.vue'
 import Modal from './components/Modal.vue'
+import Notifications from './components/Notifications.vue'
+import { useInbox, type Notice } from './notifications'
 import TaskList from './components/TaskList.vue'
 
 import { api, serverMode, session } from './api'
@@ -120,6 +123,7 @@ const pages = {
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
   knowledge: { name: '知识库', icon: Library },
+  inbox: { name: '消息中心', icon: Bell },
   tasks: { name: '我的待办', icon: SquareCheckBig },
   note: { name: '随手记', icon: StickyNote },
   settings: { name: '个人设置', icon: Settings },
@@ -246,6 +250,31 @@ const editing = ref<Shortcut>()
 const chosen = ref<Shortcut>()
 const pending = ref<Workspace>()
 const now = ref(new Date())
+const inbox = useInbox(d, now)
+const taskPage = ref<InstanceType<typeof TaskList>>()
+async function openNotice(n: Notice) {
+  if (n.kind === 'task') {
+    if (!d.value.tasks.some((t) => t.id === n.target)) return toast('该待办已删除')
+    go('tasks')
+    await nextTick()
+    taskPage.value?.selectTask(n.target)
+    return
+  }
+  if (n.kind === 'release') {
+    if (!d.value.releases?.some((p) => p.id === n.target)) return toast('发布计划已删除')
+    go('releases')
+    await nextTick()
+    releaseCenter.value?.selectPlan(n.target)
+    return
+  }
+  if (!dev.list.some((p) => p.id === n.project)) return toast('找不到关联项目，请刷新工作台')
+  if (dev.selected !== n.project) dev.choose(n.project)
+  if (n.kind === 'service') go('environments')
+  else viewProject(n.kind === 'review' ? 'merges' : 'builds')
+}
+watch(page, (v) => {
+  if (v === 'inbox') void inbox.refresh()
+})
 const greeting = computed(() => {
   const h = now.value.getHours()
   return h < 6 ? '夜深了' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
@@ -462,12 +491,14 @@ function resetLayout() {
               (serverMode ||
                 (key !== 'projects' && key !== 'environments' && key !== 'debug' && key !== 'releases'))
             "
+            :aria-label="key === 'inbox' ? '消息中心' : undefined"
             :title="p.name"
             :class="{ selected: page === key }"
             @click="go(key)"
           >
             <component :is="p.icon" /><span>{{ p.name }}</span
-            ><em v-if="key === 'tasks' && tasksLeft">{{ tasksLeft }}</em>
+            ><em v-if="key === 'tasks' && tasksLeft">{{ tasksLeft }}</em
+            ><em v-if="key === 'inbox' && inbox.count">{{ inbox.count }}</em>
           </button>
         </template>
         <template v-if="favorites.length">
@@ -505,6 +536,14 @@ function resetLayout() {
         <button class="search" aria-label="打开快捷命令" @click="dialog = 'search'">
           <Search /><span>搜索应用、工具或命令</span><i /><kbd>Ctrl K</kbd>
         </button>
+        <button
+          class="icon bell"
+          aria-label="打开消息中心"
+          :title="'消息中心 · ' + inbox.count + ' 条未读'"
+          @click="go('inbox')"
+        >
+          <Bell /><span v-if="inbox.count">{{ inbox.count > 99 ? '99+' : inbox.count }}</span>
+        </button>
         <button class="icon" aria-label="切换主题" @click="d.theme = dark ? 'light' : 'dark'">
           <Sun v-if="dark" /><Moon v-else />
         </button>
@@ -524,6 +563,7 @@ function resetLayout() {
         <div v-if="warning" role="alert" class="warning">
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
+        <Notifications v-if="page === 'inbox'" :box="inbox" :saving="saving" @open="openNotice" />
         <Knowledge
           v-if="page === 'knowledge'"
           :workspace="d"
@@ -668,7 +708,13 @@ function resetLayout() {
                     前往应用导航，收藏常用应用
                   </button>
                 </template>
-                <TaskList v-else-if="key === 'tasks'" :tasks="d.tasks" @incident="fromTask" compact />
+                <TaskList
+                  :now="now"
+                  v-else-if="key === 'tasks'"
+                  :tasks="d.tasks"
+                  @incident="fromTask"
+                  compact
+                />
                 <template v-else-if="key === 'tools'">
                   <div class="tools-grid">
                     <button class="tool-btn" v-for="id in favorites" :key="id" @click="action(id)">
@@ -789,7 +835,7 @@ function resetLayout() {
           @message="toast"
         />
         <article v-if="page === 'tasks'" class="panel">
-          <TaskList :tasks="d.tasks" @incident="fromTask" />
+          <TaskList ref="taskPage" :now="now" :tasks="d.tasks" @incident="fromTask" />
         </article>
         <article v-if="page === 'note'" class="panel stack">
           <header>

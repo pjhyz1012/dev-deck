@@ -68,3 +68,18 @@ test('reorder handles first, last and invalid indices', () => {
   move(list, 1, 3)
   assert.deepEqual(list, ['b', 'c', 'a'])
 })
+test('task reminders survive exports and reject invalid deadlines or status', () => {
+  const w = initial()
+  const task = w.tasks[0]
+  const read = () => restore(JSON.stringify(w), Object.keys(modes))
+  task.dueAt = Date.now()
+  task.reminder = 'archive'
+  assert.deepEqual(read(), w)
+  task.reminder = 'invalid'
+  assert.throws(read)
+  task.reminder = 'read'
+  for (const due of [undefined, 0, -1, 1.5, '1234', 8640000000000001]) {
+    task.dueAt = due
+    assert.throws(read)
+  }
+})

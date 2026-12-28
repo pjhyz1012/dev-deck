@@ -1,11 +1,11 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.8.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.9.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、发布管理、环境管理、API 调试、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
-| 本地版 | 无登录，支持个人知识库和本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
+| 服务端版 | 个人登录、MySQL、消息中心、开发中心、发布管理、环境管理、API 调试、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 本地版 | 无登录，支持待办到期提醒、个人知识库和本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
 
@@ -79,6 +79,28 @@ docker compose -f compose.server.yaml up -d --build --wait
 耗时只统计健康接口。单次连接和读取超时分别为 2 秒、3 秒，响应体上限 64 KiB。非 2xx 显示检查失败，HTTP 200 但未识别健康状态时标为未知。版本和提交号分别优先使用本次检测到的信息，缺失时显示手填值并标注。编辑配置会清空旧检查结果。
 
 「版本对比」默认比较 TEST 与 PROD，可改为其他两列。按服务名对齐，分别比较版本号和 Git 提交号。短号仅匹配前缀、字段缺失和环境未登记会单独标注。「仅看差异」只保留有明确版本或提交差异的行。升级前请备份 MySQL，首次启动服务端时 Flyway 自动创建环境表。
+
+## 消息中心
+
+点击顶部铃铛或侧栏「消息中心」查看未读消息。可以搜索、筛选分类、标为已读或未读、归档和移回收件箱。「当前列表标为已读」只处理筛选结果。点击消息进入对应的项目页面、待办或发布计划。
+
+在首页或「我的待办」点击待办旁的日历图标设置截止时间。本地版仅在工作台打开时检查待办，完成待办或清除截止时间后不再显示对应提醒。服务端版保存最近 200 条历史消息（含归档），独立于工作台备份。升级时 Flyway 自动创建 `notification_inbox` 表。
+
+服务端运行期间会为 `DECK_USER` 自动检查以下内容，浏览器关闭后仍会检查。默认在启动约 10 秒后首次检查，每轮完成后约 120 秒再检查。可在消息中心点击「立即检查」。同一服务实例同一时间只执行一轮。
+
+| 来源 | 触发条件 |
+| --- | --- |
+| Jenkins | 每个项目读取最近 20 次构建。首次只看最近一次有明确结果的构建，之后按新增构建号提醒失败、不稳定，以及异常后的首次成功。 |
+| GitLab | 每个项目最多检查 100 个指派给指定审核人的开放 MR，跳过草稿。首次发现或提交 SHA 变化时提醒。已批准但仍保留审核人指派的 MR 也可能出现。 |
+| 服务健康 | 只检查 `SERVICE_BASES` 允许且非手工的环境。首次异常或从正常转为异常时提醒，恢复到 UP 时再次提醒。 |
+| 发布计划 | 到达计划时间后，如果仍有目标项目没有开始记录则提醒。不会执行发布。 |
+| 待办 | 截止时仍未完成则提醒。修改截止时间后到期可再次提醒。 |
+
+在服务端的 `.env` 中可选配以下参数，修改后重建服务容器。Jenkins 和 GitLab 读取失败时会显示提示并保留上次成功检查的记录。
+
+- `NOTIFY_INTERVAL_SECONDS` 默认 120，正数最小按 30 秒计算，设为 0 仅手动检查。
+- `GITLAB_REVIEWER` 填 GitLab 用户名，留空时通过 GitLab 的当前用户接口读取令牌所属账号。
+- `WECOM_WEBHOOK`、`DINGTALK_WEBHOOK` 默认留空。启用前确认公司允许向对应群发送消息，在服务端填写完整 HTTPS 机器人地址，勿提交到仓库。每轮有新提醒时，每个已启用渠道发送一条文本汇总，仅含 DevDeck、提醒类别及数量。钉钉当前支持无需动态加签的文本机器人，使用关键词时可设置 DevDeck。推送失败会显示渠道名，站内消息保留，不自动重发。
 
 ## 发布管理（服务端版）
 
@@ -192,7 +214,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.8.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.9.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -258,7 +280,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.8.0
+docker save -o devdeck.tar devdeck:0.9.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

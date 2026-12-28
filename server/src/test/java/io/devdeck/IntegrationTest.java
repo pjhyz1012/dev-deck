@@ -28,6 +28,7 @@ class IntegrationTest {
     @Autowired ObjectMapper json;
     static HttpServer stub;
     static final String LOG_ID = "11111111-1111-1111-1111-111111111111";
+    static AtomicInteger sentHooks=new AtomicInteger();
     static AtomicInteger submitted = new AtomicInteger();
 
     @DynamicPropertySource
@@ -38,6 +39,14 @@ class IntegrationTest {
             String query=exchange.getRequestURI().getQuery();
             var headers=exchange.getRequestHeaders();
             String data=null;
+            if (path.equals("/notify") && "key=fixture".equals(query) && exchange.getRequestMethod().equals("POST")) {
+                var input=new ObjectMapper().readTree(exchange.getRequestBody());
+                if (input.path("msgtype").asText().equals("text") &&
+                        input.path("text").path("content").asText().equals("DevDeck · 新增提醒\n待办已到期 × 1") &&
+                        !input.toString().contains("private-title")) sentHooks.incrementAndGet();
+                data="{\"errcode\":0}";
+            }
+            if (path.equals("/reject")) data="{\"errcode\":1}";
             if (path.equals("/loki/api/v1/query_range") && "Bearer log-read".equals(headers.getFirst("Authorization"))
                     && query.contains("direction=backward&limit=501&start=")
                     && query.contains("&end=") && query.endsWith("&query={project=\"shop\",environment=\"TEST\"} |= \"a\\\"b\"")) {
@@ -131,6 +140,8 @@ class IntegrationTest {
         stub.start();
         for(String type:new String[]{"gitlab","jenkins","agent"})
             registry.add("deck."+type+"-url",()->"http://127.0.0.1:"+stub.getAddress().getPort());
+        registry.add("deck.wecom-hook",()->base()+"/notify?key=fixture");
+        registry.add("deck.dingtalk-hook",()->base()+"/reject");
         registry.add("deck.loki-url",IntegrationTest::base);
         registry.add("deck.loki-token",()->"log-read");
         registry.add("deck.loki-sources",()->LOG_ID+":TEST=shop");
@@ -146,6 +157,36 @@ class IntegrationTest {
         registry.add("deck.agent-key",()->"test-key");
     }
     @AfterAll static void close(){stub.stop(0);}
+
+    @Test void inboxUsesAccountScopeAndSendsOneSummary(@Autowired Notifications alerts) throws Exception {
+        var actor=user("operator");
+        String path="/api/notifications";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(post(path+"/scan").with(actor)).andExpect(status().isForbidden());
+        mvc.perform(post(path+"/scan").with(user("other")).with(csrf())).andExpect(status().isForbidden());
+        String snapshot="""
+            {"revision":0,"data":{"version":1,"name":"demo","apps":[],"layout":[],
+             "tasks":[{"id":"a","title":"private-title","dueAt":1,"done":false}]}}
+            """;
+        mvc.perform(put("/api/workspace").with(actor).with(csrf()).contentType("application/json").content(snapshot))
+            .andExpect(status().isOk());
+        alerts.scan();
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].unread").value(true))
+            .andExpect(jsonPath("$.failedHooks.length()").value(1))
+            .andExpect(jsonPath("$.failedHooks[0]").value("钉钉"));
+        String id=alerts.list(()->"operator").items().getFirst().id();
+        String change=json.writeValueAsString(new Notifications.Change(List.of(id),"archive"));
+        mvc.perform(put(path).with(user("other")).with(csrf()).contentType("application/json").content(change))
+            .andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.items[0].archived").value(false));
+        mvc.perform(put(path).with(actor).with(csrf()).contentType("application/json").content(change))
+            .andExpect(jsonPath("$.items[0].unread").value(false));
+        alerts.scan();
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].archived").value(true));
+        assertEquals(1,sentHooks.get());
+    }
 
     @Test void logsAreScopedAndBounded(@Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
         db.update("INSERT INTO deck_project(id,owner_id,name,gitlab_id,job_path,agent_project,agent_job,revision) VALUES(?,?,?,?,?,?,?,1)",

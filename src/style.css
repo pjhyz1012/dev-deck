@@ -1531,3 +1531,36 @@ nav hr ~ button svg {
     margin-left: auto;
   }
 }
+.bell {
+  position: relative;
+}
+.bell span {
+  position: absolute;
+  right: -5px;
+  top: -2px;
+  border-radius: 12px;
+  line-height: 16px;
+  min-width: 16px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  color: white;
+  background: #da3549;
+}
+@media (max-width: 395px) {
+  .topbar {
+    gap: 2px;
+  }
+  .topbar b {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    padding-left: 4px;
+  }
+}
+@media (max-width: 350px) {
+  .topbar b {
+    display: none;
+  }
+}

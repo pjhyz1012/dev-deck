@@ -107,6 +107,17 @@ try {
   const logCalls = []
   const debugCalls = []
   let verifyCount = 0
+  const alerts = [
+    { kind: 'build', title: '构建失败', detail: 'API 网关 · #248', target: '248', project: 'p0' },
+    { kind: 'service', title: '服务恢复', detail: '订单服务 · TEST · UP', target: 'e11', project: 'p0' },
+    {
+      kind: 'review',
+      title: '待审核 MR',
+      detail: '网关 · !124 · 更新接口',
+      target: '124',
+      project: 'p0',
+    },
+  ].map((n, i) => ({ ...n, id: 'n' + i, unread: true, archived: false, at: +time - 60000 * i }))
   const savedWorkspaces = []
   const sent = []
   let enabled = true
@@ -119,6 +130,27 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if (path === 'notifications') {
+      if (req.method() === 'PUT') {
+        const { action, ids } = req.postDataJSON()
+        for (const n of alerts.filter((n) => ids.includes(n.id))) {
+          n.unread = action === 'unread'
+          n.archived = action === 'archive'
+        }
+      }
+      return route.fulfill({
+        json: {
+          items: alerts,
+          checked: +time,
+          busy: false,
+          interval: 120,
+          issues: [],
+          channels: [],
+          failedHooks: [],
+        },
+      })
+    }
+    if (path === 'notifications/scan') return route.fulfill({ status: 204 })
     if (path === 'workspace' && req.method() === 'PUT') {
       savedWorkspaces.push(req.postDataJSON())
       return route.fulfill({ json: { revision: savedWorkspaces.length + 1 } })
@@ -263,7 +295,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-080-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-090-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -285,6 +317,21 @@ try {
   await p.setViewportSize({ width: 390, height: 844 })
   await shot('Mobile')
   await p.setViewportSize({ width: 1440, height: 960 })
+  await btn('打开消息中心').click()
+  await p.getByText('3 条未读').waitFor()
+  await checkWidths('notifications')
+  await shot('Notifications')
+  await p.getByLabel('消息分类').selectOption('build')
+  await btn('归档').click()
+  await btn('已归档').click()
+  await btn('移回收件箱').click()
+  await btn('收件箱').click()
+  await btn('标为未读').click()
+  await btn('当前列表标为已读').click()
+  await p.getByText('2 条未读').waitFor()
+  assert.equal(alerts[0].unread, false)
+  assert.equal(alerts[1].unread, true)
+  await btn('工作首页').click()
   await btn('工作助手').click()
   await shot('Assistant')
   await btn('AI 助手').click()

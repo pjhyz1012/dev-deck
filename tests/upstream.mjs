@@ -43,7 +43,14 @@ createServer(async (req, res) => {
   }
   if (path === '/api/v4/projects/42/merge_requests') {
     return json([
-      { iid: 11, title: 'review workspace', author: { name: 'test' }, updated_at: '2026-01-02' },
+      {
+        iid: 11,
+        state: 'opened',
+        sha: 'abc123',
+        title: 'review workspace',
+        author: { name: 'test' },
+        updated_at: '2026-01-02',
+      },
     ])
   }
   if (path === '/job/team/job/sample/api/json') {

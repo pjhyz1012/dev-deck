@@ -16,7 +16,7 @@ services:
       retries: 24
     restart: unless-stopped
   server:
-    image: devdeck-server:0.8.0
+    image: devdeck-server:0.9.0
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -46,6 +46,10 @@ services:
       LOKI_URL: ${LOKI_URL:-}
       LOKI_TOKEN: ${LOKI_TOKEN:-}
       LOKI_SOURCES: ${LOKI_SOURCES:-}
+      NOTIFY_INTERVAL_SECONDS: ${NOTIFY_INTERVAL_SECONDS:-120}
+      GITLAB_REVIEWER: ${GITLAB_REVIEWER:-}
+      WECOM_WEBHOOK: ${WECOM_WEBHOOK:-}
+      DINGTALK_WEBHOOK: ${DINGTALK_WEBHOOK:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q UP"]
       interval: 5s

@@ -45,6 +45,23 @@ try {
   if (process.env.SIMULATED_UPSTREAM === 'true') {
     await btn('最近提交').click()
     await page.getByText('fix workflow', { exact: false }).first().waitFor()
+    await btn('工作助手').click()
+    await btn('AI 助手').click()
+    await btn('提交总结').click()
+    assert.match(await label('参考资料').inputValue(), /fix workflow/)
+    await btn('预览发送内容').click()
+    await btn('确认发送').click()
+    await page.getByText('测试摘要 · 修复工作流').waitFor()
+    await btn('编辑回答').click()
+    await label('编辑回答').fill('确认后的测试摘要')
+    const persisted = page.waitForResponse(
+      (r) => r.url() === origin + 'api/workspace' && r.request().method() === 'PUT',
+    )
+    await btn('追加到随手记').click()
+    assert.equal((await persisted).status(), 200)
+    const snapshot = await (await page.request.get(origin + 'api/workspace')).json()
+    assert.equal(snapshot.data.note, '确认后的测试摘要\n' + value)
+    assert.ok(!JSON.stringify(snapshot).includes('fixture-key'))
     await btn('待合并 MR').click()
     await page.getByText('review workspace', { exact: false }).first().waitFor()
     await btn('最近构建').click()

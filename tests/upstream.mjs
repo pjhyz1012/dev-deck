@@ -27,6 +27,19 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'X-Text-Size': first ? '6' : '12', 'X-More-Data': String(first) })
     return res.end(first ? '开始' : '结束')
   }
+  if (path === '/v1/chat/completions' && req.method === 'POST') {
+    let text = ''
+    for await (const chunk of req) text += chunk
+    const body = JSON.parse(text)
+    if (
+      req.headers.authorization !== 'Bearer fixture-key' ||
+      body.model !== 'fixture-model' ||
+      body.messages[0]?.role !== 'system' ||
+      !body.messages[1]?.content.includes('fix workflow')
+    )
+      return json({}, 400)
+    return json({ choices: [{ message: { role: 'assistant', content: '测试摘要 · 修复工作流' } }] })
+  }
   if (path === '/api/diagnoses' && req.method === 'POST') {
     let text = ''
     for await (const chunk of req) text += chunk

@@ -35,7 +35,12 @@ class Remote {
 
     final class Endpoint {
         private final String base,header,value;
+        private final int timeout;
         Endpoint(String url,String header,String value) {
+            this(url,header,value,12000);
+        }
+        Endpoint(String url,String header,String value,int timeout) {
+            this.timeout=timeout;
             this.base=url.strip().replaceAll("/+$","");
             this.header=header;
             this.value=value;
@@ -46,7 +51,7 @@ class Remote {
                     throw new IllegalArgumentException("Expected an HTTP(S) service base URL");
             }
         }
-        boolean ready() { return !base.isBlank() && !value.isBlank(); }
+        boolean ready() { return !base.isBlank() && (header==null || !value.isBlank()); }
         JsonNode get(String path) { return jsonRequest(path,null); }
         JsonNode jsonRequest(String path, Map<String,?> body) {
             try {
@@ -65,9 +70,9 @@ class Remote {
                 connection=(HttpURLConnection)URI.create(base+path).toURL().openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(4000);
-                connection.setReadTimeout(12000);
+                connection.setReadTimeout(timeout);
                 connection.setUseCaches(false);
-                connection.setRequestProperty(header,value);
+                if(header!=null) connection.setRequestProperty(header,value);
                 connection.setRequestProperty("Accept-Encoding","identity");
                 if (body!=null) {
                     var bytes=json.writeValueAsBytes(body);
@@ -79,6 +84,7 @@ class Remote {
                 }
                 int status=connection.getResponseCode();
                 if(status==401 || status==403) throw new ResponseStatusException(FAILED_DEPENDENCY);
+                if(status==429) throw new ResponseStatusException(TOO_MANY_REQUESTS);
                 if(status==404) throw new ResponseStatusException(NOT_FOUND);
                 if(status<200 || status>=300) throw new ResponseStatusException(BAD_GATEWAY);
                 try (var stream=connection.getInputStream()) {

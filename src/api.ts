@@ -16,11 +16,17 @@ const errors: Record<number, string> = {
   409: '名称重复或内容已在其他页面修改，请刷新后核对',
   413: '数据量超出限制，请精简内容或在源系统查看',
   424: '远端拒绝访问，请检查服务端凭证及授权范围',
+  429: '请求过于频繁，请稍后再试',
   502: '远端服务响应异常，请检查地址及返回格式',
   503: '服务端未配置此集成',
   504: '远端服务响应超时',
 }
-export async function api<T = void>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api<T = void>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  timeout = 25000,
+): Promise<T> {
   const form = body instanceof URLSearchParams
   const response = await fetch('/api/' + path, {
     method,
@@ -32,8 +38,9 @@ export async function api<T = void>(path: string, method = 'GET', body?: unknown
       ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
     },
     body: form ? body : JSON.stringify(body),
-    signal: AbortSignal.timeout(25000),
-  }).catch(() => {
+    signal: AbortSignal.timeout(timeout),
+  }).catch((e) => {
+    if (e?.name === 'TimeoutError') throw new ApiError(504, errors[504])
     throw new Error('连接失败，请检查网络和工作台服务')
   })
   if (!response.ok)

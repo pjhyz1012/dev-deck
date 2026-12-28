@@ -1,17 +1,17 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.2.1 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.3.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、GitLab、Jenkins、DevAgent 和全部基础工具 | `compose.server.yaml` |
+| 服务端版 | 个人登录、MySQL、开发中心、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
 
 - 服务端首页和开发中心共用项目选择。点击构建编号查看日志，切换「最近提交」或「待合并 MR」查看 GitLab 动态。MR 达到接口返回上限时显示 15+。
 - 构建成功率按最近 20 条记录中成功的次数除以成功、失败和不稳定的总次数计算。异常构建包含失败和不稳定两类。缺少配置、读取失败和暂无记录分别提示。
-- 打开右侧「工作助手」可处理待办。服务端版还可查看异常构建、确认发起 DevAgent 诊断或打开已有报告。当前版本未提供通用 AI 对话。
+- 打开右侧「工作助手」可处理待办。服务端版还可查看异常构建、确认发起 DevAgent 诊断或打开已有报告。在「AI 助手」中可以提问、分析构建、总结提交或生成日报。
 - 应用导航可切换卡片和列表。开发工具使用 CodeMirror，支持 JSON、SQL、XML 语法高亮和折叠。按 Ctrl / ⌘ + Enter 执行，拖动分隔条调整宽度，双击还原。小屏幕上下排列输入和输出。
 
 ## 服务端版快速启动
@@ -52,6 +52,31 @@ GitLab 和 Jenkins 使用仅具有所需项目读取权限的令牌。开发中�
 
 DevAgent 适配 v0.28.0 的 `X-DevAgent-Key` 鉴权和 `/api/diagnoses` 接口。失败或不稳定的构建可在确认后发起诊断，工作台仅提交项目键、任务键和构建号。DevAgent 按自身配置访问日志和模型。已有任务的同一构建复用已关联的任务号，每 3 秒更新至结束。更换 Jenkins 路径或诊断映射会清除项目下旧的诊断关联，远端报告保留。
 
+## AI 助手（服务端版，可选）
+
+默认关闭。选择公司允许使用的 Chat Completions 兼容服务。在原有 `.env` 中补充以下变量，示例地址和模型名需替换为内网实际值。
+
+```dotenv
+AI_BASE_URL=https://ai.example.internal/v1
+AI_MODEL=your-model
+AI_API_KEY=
+```
+
+`AI_BASE_URL` 是从服务容器可达的接口前缀，服务端自动追加 `/chat/completions`。需要认证时填写 `AI_API_KEY`，服务端用 Bearer 方式传递，留空时不发认证头。缺少地址或模型名时不启用。更新已有部署时保留原有数据库和账号配置，在项目目录执行 `docker compose -f compose.server.yaml up -d --build --wait`。使用 JAR 时通过环境变量注入，重启进程即可。
+
+进入「工作助手 → AI 助手」。顶部显示配置的模型和网关来源，不代表已联通。可先发送一个不含业务数据的问题验证连接。模型接口按非流式请求处理，连接超时 4 秒，读取超时 90 秒，每个实例最多同时处理两次推理。请按需调整反向代理等待时间。
+
+| 入口 | 默认准备的资料 |
+| --- | --- |
+| 自由提问 | 无。可以手动添加资料。追问只带上一次的问题与回答。 |
+| 构建分析 | 所选失败或不稳定构建的编号、状态、时间和耗时。点击「读取日志片段」才从 Jenkins 读取，最多四段，保留已读取内容的末尾 6000 字符。未读到末尾时会标注。 |
+| 提交总结 | 当前项目默认分支最近至多 15 条提交的短编号、作者和标题，不读取代码差异。 |
+| 工作日报 | 按浏览器本地日期筛选今天完成的待办、已加载的最近 15 条提交和 20 次构建中的今日记录。另附最多 10 条未完成待办作为计划参考。历史待办缺少完成时间时不会算作当天完成。项目动态可能包含其他成员的工作，请核对。 |
+
+问题最多 2000 字符，资料最多 12000 字符。先编辑资料，再预览和确认发送。浏览器尝试隐藏常见凭证，无法覆盖所有敏感信息，发送前请人工检查。服务端只将问题、预览的资料和对应的固定任务提示发给配置的模型。不会自动附带随手记、其他项目或工作台备份。模型网关可能按自身策略留存内容。
+
+对话暂存在页面内，刷新、退出或切换项目会清空。可编辑、复制回答，点击「追加到随手记」才将当前显示的结果写入工作台。AI 助手不执行命令或触发构建。原「工作概览」中的 DevAgent 诊断使用独立的服务和确认流程，两者可单独配置。
+
 ## 已有 MySQL 或内网离线部署
 
 可从 GitHub Actions 下载 `devdeck-server` 产物并解压，使用 Java 21 运行其中的 `devdeck.jar`。先在 MySQL 建立专用空库和用户，授权其在该库内执行迁移与读写。通过进程环境注入 `DB_URL`、`DB_USER`、`DB_PASSWORD`、`DECK_USER`、`DECK_PASSWORD` 和所需集成变量。JAR 不会自动读取 Compose 的 `.env` 文件。
@@ -62,7 +87,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.2.1 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.3.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -102,6 +127,8 @@ npm test
 npm run build
 npx playwright install chromium
 npm run test:e2e
+VITE_SERVER_MODE=true npm run build
+node tests/dashboard.mjs
 ```
 
 如有本地 Chromium，可设置 `CHROMIUM_PATH` 指向其可执行文件。端到端测试使用临时浏览器上下文和模拟目标地址。
@@ -126,7 +153,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.2.1
+docker save -o devdeck.tar devdeck:0.3.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

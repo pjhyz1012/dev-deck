@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, computed, ref, onMounted, onUnmounted, watchEffect } from 'vue'
+import { nextTick, computed, ref, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 import {
   LayoutDashboard,
   Sparkles,
@@ -60,6 +60,7 @@ import { api, serverMode, session } from './api'
 import Activity from './components/Activity.vue'
 import Overview from './components/Overview.vue'
 import Assistant from './components/Assistant.vue'
+import { newSession } from './assistant'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
 import Projects from './components/Projects.vue'
 async function logout() {
@@ -88,6 +89,13 @@ const dialog = ref<'' | 'assistant' | 'search' | 'editor' | 'links' | 'layout' |
 const projects = ref<InstanceType<typeof Projects>>()
 const dev = useDevelopment(
   () => page.value === 'home' || page.value === 'projects' || dialog.value === 'assistant',
+)
+const ai = ref(newSession())
+watch(
+  () => [dev.selected, dev.project?.revision] as const,
+  () => {
+    ai.value = newSession()
+  },
 )
 const listMode = ref(false)
 function viewProject(key: Tab) {
@@ -665,6 +673,8 @@ function resetLayout() {
     <Assistant
       v-if="dialog === 'assistant'"
       :context="pages[page].name"
+      :ai="ai"
+      @note="addNote"
       :dev="dev"
       :tasks="d.tasks"
       @close="dialog = ''"

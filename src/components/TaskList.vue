@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Circle, CheckCircle2, Trash2, Plus, Pencil, Check } from '@lucide/vue'
-import { uid, type Task } from '../model'
+import { uid, toggleTask, type Task } from '../model'
 const props = defineProps<{ tasks: Task[]; compact?: boolean }>()
 const title = ref('')
 const edit = ref('')
@@ -56,7 +56,7 @@ function beginEdit(item: Task) {
         <button
           class="plain grow"
           :class="{ done: item.done }"
-          @click="item.done = !item.done"
+          @click="toggleTask(item)"
           :aria-pressed="item.done"
         >
           <CheckCircle2 v-if="item.done" /><Circle v-else /><span>{{ item.title }}</span>

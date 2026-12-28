@@ -83,6 +83,9 @@ try {
   })
   const log =
     '[Pipeline] stage (Test)\n10:17:42  [INFO] Running RouteConfigTest\n10:17:45  [ERROR] expected: <200> but was: <404>\nFinished: FAILURE'
+  const sent = []
+  let enabled = true
+  let rejectNext = false
   await p.route('**/*', async (route) => {
     const req = route.request()
     if (!req.url().startsWith(server.resolvedUrls.local[0])) {
@@ -91,6 +94,23 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if (path === 'assistant') {
+      if (req.method() === 'GET')
+        return route.fulfill({
+          json: { enabled, model: 'DevDeck Demo', origin: 'https://ai.example.invalid/' },
+        })
+      sent.push(req.postDataJSON())
+      if (rejectNext) {
+        rejectNext = false
+        return route.fulfill({ status: 429 })
+      }
+      return route.fulfill({
+        json: {
+          answer:
+            '构建 #248 中 RouteConfigTest 返回了 404，预期为 200。\n\n建议先核对测试环境的路由配置，再单独重跑失败用例。',
+        },
+      })
+    }
     if (path.startsWith('projects/p1/')) return route.fulfill({ status: 502 })
     if (path.startsWith('projects/p2/')) return route.fulfill({ json: [] })
     const data = {
@@ -122,7 +142,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-021-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-030-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -146,6 +166,53 @@ try {
   await p.setViewportSize({ width: 1440, height: 960 })
   await btn('工作助手').click()
   await shot('Assistant')
+  await btn('AI 助手').click()
+  await btn('构建分析').click()
+  const context = p.getByLabel('参考资料', { exact: true })
+  const question = p.getByLabel('问题', { exact: true })
+  await btn('读取日志片段').click()
+  await p.waitForFunction(() => document.querySelector('#ai-source')?.value.includes('404'))
+  await shot('AI')
+  await context.fill((await context.inputValue()) + '\ntoken=demoSecret')
+  await btn('预览发送内容').click()
+  await btn('返回修改').click()
+  assert.doesNotMatch(await context.inputValue(), /demoSecret/)
+  await btn('预览发送内容').click()
+  assert.equal(sent.length, 0)
+  rejectNext = true
+  await btn('确认发送').click()
+  await p.getByText(/请求过于频繁/).waitFor()
+  await btn('确认发送').click()
+  await btn('追问').waitFor()
+  assert.equal(sent.length, 2)
+  assert.equal(sent[1].confirmed, true)
+  assert.match(sent[1].context, /404/)
+  assert.doesNotMatch(JSON.stringify(sent), /demoSecret|联调|fix workflow/)
+  await shot('Answer')
+  await btn('追问').click()
+  assert.match(await context.inputValue(), /404/)
+  await btn('清空会话').click()
+  assert.equal(await context.inputValue(), '')
+  await btn('提交总结').click()
+  assert.match(await context.inputValue(), /优化网关路由/)
+  await btn('工作日报').click()
+  assert.match(await context.inputValue(), /审核订单接口/)
+  assert.doesNotMatch(await context.inputValue(), /同步测试环境配置|确认订单状态/)
+  await p.setViewportSize({ width: 320, height: 720 })
+  assert.ok(await p.getByRole('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await p.setViewportSize({ width: 1440, height: 960 })
+  await btn('自由提问').click()
+  await question.fill('Jenkins 怎么查失败记录？')
+  await btn('预览发送内容').click()
+  await btn('确认发送').click()
+  await btn('追问').waitFor()
+  assert.equal(sent[2].context, '')
+  await btn('工作概览').click()
+  enabled = false
+  await btn('AI 助手').click()
+  await p.getByText('尚未配置 AI 助手').waitFor()
+  enabled = true
+  await btn('工作概览').click()
   await p.getByRole('button', { name: /查看报告/ }).click()
   await p.getByText('检查路由映射').waitFor()
   await btn('关闭').click()

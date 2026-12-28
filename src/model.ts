@@ -34,6 +34,12 @@ export interface Task {
   id: string
   title: string
   done: boolean
+  completedAt?: number
+}
+export function toggleTask(task: Task, now = Date.now()) {
+  task.done = !task.done
+  if (task.done) task.completedAt = now
+  else delete task.completedAt
 }
 export interface Workspace {
   version: 1
@@ -151,7 +157,18 @@ export function restore(json: string, toolIds: string[]): Workspace {
     )
       throw Error('应用配置或地址无效')
   }
-  if (!data.tasks.every((t) => label(t.title, 160) && typeof t.done === 'boolean'))
+  if (
+    !data.tasks.every(
+      (t) =>
+        label(t.title, 160) &&
+        typeof t.done === 'boolean' &&
+        (t.completedAt === undefined ||
+          (t.done &&
+            Number.isSafeInteger(t.completedAt) &&
+            t.completedAt > 0 &&
+            t.completedAt <= 8640000000000000)),
+    )
+  )
     throw Error('待办数据无效')
   if (!validList(data.recent, [...toolIds, ...data.apps.map((a) => a.id)]) || data.recent.length > 8)
     throw Error('最近使用列表无效')

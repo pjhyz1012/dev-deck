@@ -16,7 +16,7 @@ services:
       retries: 24
     restart: unless-stopped
   server:
-    image: devdeck-server:0.2.1
+    image: devdeck-server:0.3.0
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -37,6 +37,9 @@ services:
       JENKINS_TOKEN: ${JENKINS_TOKEN:-}
       DEVAGENT_URL: ${DEVAGENT_URL:-}
       DEVAGENT_KEY: ${DEVAGENT_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q UP"]
       interval: 5s

@@ -243,7 +243,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-061-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-070-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -486,6 +486,48 @@ try {
   await p.waitForTimeout(500)
   assert.equal(savedWorkspaces.at(-1).data.incidents[0].trace, 'tr-1024')
   assert.doesNotMatch(JSON.stringify(savedWorkspaces), /demo-private|SocketTimeoutException/)
+  await btn('排查记录 (1)').click()
+  await btn('存入知识库').click()
+  await field('资料正文').waitFor()
+  assert.equal(await field('资料标题').inputValue(), '订单回调异常')
+  assert.doesNotMatch(await field('资料正文').inputValue(), /tr-1024/)
+  await btn('预览').click()
+  await p.locator('.paper h2').first().waitFor()
+  await checkWidths('article-editor')
+  await btn('保存资料').click()
+  await btn('新建片段').click()
+  await field('资料标题').fill('订单状态查询')
+  await field('资料标签').fill('MySQL 订单')
+  await field('资料正文').fill(
+    'SELECT id, status, updated_at\nFROM orders\nWHERE id = ?;\n-- token=local-example',
+  )
+  await btn('保存资料').click()
+  await p.locator('.reader .hljs-keyword').first().waitFor()
+  await btn('收藏资料').click()
+  await btn('新建文档').click()
+  await field('资料标题').fill('私有文档')
+  await field('资料正文').fill('不应附加的内容')
+  await btn('保存资料').click()
+  await field('搜索知识库').fill('orders')
+  await p.locator('.reader .hljs-keyword').first().waitFor()
+  await checkWidths('knowledge')
+  await shot('Knowledge')
+  await btn('知识库问答').click()
+  await p.getByLabel('要解决的问题').fill('如何排查回调？')
+  await field('检索引用资料').fill('回调')
+  await p.getByRole('checkbox', { name: '订单回调异常' }).check()
+  const before = sent.length
+  await btn('核对引用内容').click()
+  await context.waitFor()
+  assert.equal(sent.length, before)
+  assert.match(await context.inputValue(), /\[1\] 订单状态查询/)
+  assert.match(await context.inputValue(), /\[2\] 订单回调异常/)
+  await btn('预览发送内容').click()
+  await btn('确认发送').click()
+  await btn('追问').waitFor()
+  assert.doesNotMatch(sent.at(-1).context, /不应附加|tr-1024|local-example/)
+  assert.match(sent.at(-1).context, /调整连接池/)
+  await btn('关闭').click()
   await btn('应用导航').click()
   await shot('Apps')
   await btn('列表视图').click()

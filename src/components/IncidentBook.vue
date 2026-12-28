@@ -8,7 +8,11 @@ import { stages, type Stage } from '../environments'
 import { type Incident, validIncident } from '../logs'
 
 const props = defineProps<{ show: boolean; workspace: Workspace; project: string; stage: Stage }>()
-const emit = defineEmits<{ analyze: [item: Incident]; message: [text: string] }>()
+const emit = defineEmits<{
+  capture: [item: Incident]
+  analyze: [item: Incident]
+  message: [text: string]
+}>()
 const editing = ref<Incident>()
 const search = ref('')
 const all = ref(false)
@@ -105,6 +109,7 @@ function remove(item: Incident) {
           />{{ linked.get(r.id)?.done ? '验证待办已完成' : '验证待办未完成' }}</label
         >
         <button v-else @click="follow(r)"><SquareCheckBig />转为待办</button>
+        <button @click="emit('capture', r)"><BookOpen />存入知识库</button>
         <button v-if="serverMode && r.project === project" @click="emit('analyze', r)">
           <Sparkles />AI 复核
         </button>

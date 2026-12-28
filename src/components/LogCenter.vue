@@ -33,7 +33,11 @@ import { mask } from '../assistant'
 import IncidentBook from './IncidentBook.vue'
 
 const props = defineProps<{ dev: Development; workspace: Workspace }>()
-const emit = defineEmits<{ analyze: [text: string, target: IncidentTarget]; message: [text: string] }>()
+const emit = defineEmits<{
+  capture: [item: Incident]
+  analyze: [text: string, target: IncidentTarget]
+  message: [text: string]
+}>()
 const book = ref<InstanceType<typeof IncidentBook>>()
 const records = ref(false)
 const project = props.dev.selected || 'local'
@@ -231,6 +235,7 @@ function choose(row: LogEntry) {
       </div>
     </header>
     <IncidentBook
+      @capture="emit('capture', $event)"
       :show="records"
       ref="book"
       :workspace="workspace"

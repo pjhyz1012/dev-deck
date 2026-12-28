@@ -1,3 +1,4 @@
+import { validLibrary, type Article } from './knowledge.ts'
 import { validIncident, type Incident } from './logs.ts'
 import { validFavorite, type Favorite } from './request.ts'
 export const environments = ['默认', 'DEV', 'TEST', 'UAT', 'PROD'] as const
@@ -67,6 +68,7 @@ export interface Workspace {
   note: string
   layout: Panel[]
   hidden: Panel[]
+  knowledge?: Article[]
   incidents?: Incident[]
   requests?: Favorite[]
   hideActivity?: boolean
@@ -146,6 +148,7 @@ export function restore(json: string, toolIds: string[]): Workspace {
     !Object.hasOwn(themes, data.theme) ||
     typeof data.note !== 'string' ||
     (data.hideActivity !== undefined && typeof data.hideActivity !== 'boolean') ||
+    (data.knowledge !== undefined && !validLibrary(data.knowledge)) ||
     (data.incidents !== undefined &&
       (!Array.isArray(data.incidents) ||
         data.incidents.length > 100 ||

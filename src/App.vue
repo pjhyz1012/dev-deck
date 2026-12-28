@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { nextTick, computed, ref, onMounted, onUnmounted, watch, watchEffect } from 'vue'
+import {
+  defineAsyncComponent,
+  nextTick,
+  computed,
+  ref,
+  onMounted,
+  onUnmounted,
+  watch,
+  watchEffect,
+} from 'vue'
 import {
   LayoutDashboard,
+  Library,
   Logs,
   Send,
   Server,
@@ -66,6 +76,7 @@ import Assistant from './components/Assistant.vue'
 import { newSession, mask } from './assistant'
 import { debugSession } from './request'
 import type { Incident, IncidentTarget } from './logs'
+import { fromIncident, type Article } from './knowledge'
 import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
@@ -80,6 +91,22 @@ async function logout() {
     toast('退出失败，请刷新页面确认登录状态')
   }
 }
+const Knowledge = defineAsyncComponent(() => import('./components/Knowledge.vue'))
+const seed = ref<Article>()
+function capture(item: Incident) {
+  seed.value = fromIncident(uid(), item)
+  go('knowledge')
+}
+function askLibrary(question: string, context: string) {
+  const session = newSession()
+  session.active = true
+  session.draft.question =
+    question + '\n请以所附资料为依据，用 [编号] 标明引用。若证据不足，请说明缺少的资料。'
+  session.draft.context = context
+  session.draft.hint = '已提取勾选的知识库资料。请检查引用范围和敏感信息。'
+  ai.value = session
+  dialog.value = 'assistant'
+}
 const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
 const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
@@ -89,6 +116,7 @@ const pages = {
   logs: { name: '日志中心', icon: Logs },
   apps: { name: '应用导航', icon: LayoutGrid },
   tools: { name: '开发工具', icon: Wrench },
+  knowledge: { name: '知识库', icon: Library },
   tasks: { name: '我的待办', icon: SquareCheckBig },
   note: { name: '随手记', icon: StickyNote },
   settings: { name: '个人设置', icon: Settings },
@@ -264,6 +292,7 @@ onUnmounted(() => {
   darkSystem.removeEventListener('change', systemChange)
 })
 function go(key: Page) {
+  if (key !== 'knowledge') seed.value = undefined
   page.value = key
   menuOpen.value = false
   dialog.value = ''
@@ -469,7 +498,16 @@ function resetLayout() {
         <div v-if="warning" role="alert" class="warning">
           {{ warning }}<button v-if="canRetry" @click="retry">重试保存</button>
         </div>
+        <Knowledge
+          v-if="page === 'knowledge'"
+          :workspace="d"
+          :seed="seed"
+          @consumed="seed = undefined"
+          @ask="askLibrary"
+          @message="toast"
+        />
         <LogCenter
+          @capture="capture"
           ref="logCenter"
           v-if="page === 'logs'"
           :key="dev.selected"
@@ -864,7 +902,8 @@ function resetLayout() {
     </Modal>
     <Modal v-if="dialog === 'import' && pending" title="确认恢复工作台" @close="dialog = ''">
       <p>
-        将替换当前应用、待办、随手记和个人偏好。备份包含 {{ pending.apps.length }} 个应用和
+        将替换当前个人工作台，包括知识库、排查记录、请求收藏及个人偏好。备份包含
+        {{ pending.knowledge?.length || 0 }} 篇资料、{{ pending.apps.length }} 个应用和
         {{ pending.tasks.length }} 条待办，请确认文件来源可信。
       </p>
       <footer>

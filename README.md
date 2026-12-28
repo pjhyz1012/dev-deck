@@ -1,11 +1,11 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v0.6.1 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v0.7.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、开发中心、环境管理、API 调试、日志中心、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
-| 本地版 | 无登录，支持本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
+| 服务端版 | 个人登录、MySQL、开发中心、环境管理、API 调试、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 本地版 | 无登录，支持个人知识库和本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
 
@@ -79,6 +79,17 @@ docker compose -f compose.server.yaml up -d --build --wait
 耗时只统计健康接口。单次连接和读取超时分别为 2 秒、3 秒，响应体上限 64 KiB。非 2xx 显示检查失败，HTTP 200 但未识别健康状态时标为未知。版本和提交号分别优先使用本次检测到的信息，缺失时显示手填值并标注。编辑配置会清空旧检查结果。
 
 「版本对比」默认比较 TEST 与 PROD，可改为其他两列。按服务名对齐，分别比较版本号和 Git 提交号。短号仅匹配前缀、字段缺失和环境未登记会单独标注。「仅看差异」只保留有明确版本或提交差异的行。升级前请备份 MySQL，首次启动服务端时 Flyway 自动创建环境表。
+
+## 个人知识库
+
+- 在「知识库」新建 Markdown 文档或代码片段。可在编辑与预览之间切换，Ctrl / ⌘ + Enter 保存。预览支持表格、列表、代码块和 HTTP(S) 链接。禁用原始 HTML 和图片加载。代码只展示和复制，不执行。支持 SQL、Shell、Java、JavaScript、TypeScript、Python、JSON、YAML、XML 高亮，也可选纯文本。
+- 输入空格分隔的关键词，在标题、标签、格式和正文中全文匹配，所有词都需要命中。优先展示标题与标签匹配的资料，相关性相同时收藏优先、最近更新优先。还可以按类型、标签或收藏筛选。
+- 在「日志中心 → 排查记录」点「存入知识库」，将标题、排查过程和解决方案转成 Markdown 草稿，附带故障排查与环境标签。默认不复制 TraceId 字段和原始日志。请在保存前核对正文。新文档为独立副本，后续编辑或删除原记录不会改动它。
+- 两种版本都支持个人知识库。本地版使用当前站点的浏览器存储，服务端版使用个人工作台的 MySQL 记录。资料以明文随工作台保存和导出。每篇正文最多 5 万字符，每篇最多 10 个标签，知识库最多 200 篇且序列化后合计不超过 80 万字符，同时受工作台总容量和浏览器配额限制。旧备份缺少此字段时，恢复后知识库为空。
+
+### 知识库问答（服务端版）
+
+配置 AI 助手后，选中文档并点击「知识库问答」。默认勾选当前资料，可继续搜索并勾选其他资料，一次引用 1 至 4 篇。浏览器只提取勾选的标题、格式与正文，长文按问题关键词截取片段，并标注省略位置。使用「核对引用内容」进入 AI 助手，编辑问题和资料，预览并确认后才会发送。模型按提示使用 [编号] 指明引用，请与原文核对。使用本地文本查找，无需向量库或批量上传。自动遮盖规则无法识别所有凭据，请在发送前手工检查。
 
 ## 日志中心
 
@@ -169,7 +180,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.6.1 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:0.7.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -235,7 +246,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:0.6.1
+docker save -o devdeck.tar devdeck:0.7.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

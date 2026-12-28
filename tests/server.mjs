@@ -56,6 +56,18 @@ try {
     const logSnapshot = await (await page.request.get(origin + 'api/workspace')).json()
     assert.equal(logSnapshot.data.incidents[0].trace, 'ord-42')
     assert.doesNotMatch(JSON.stringify(logSnapshot), /fixture-raw-text/)
+    await btn('排查记录 (1)').click()
+    await btn('存入知识库').click()
+    await label('资料正文').waitFor()
+    const savedArticle = page.waitForResponse(
+      (r) => r.url() === origin + 'api/workspace' && r.request().method() === 'PUT',
+    )
+    await btn('保存资料').click()
+    assert.equal((await savedArticle).status(), 200)
+    await page.reload()
+    await btn('知识库').click()
+    await page.locator('.reader').getByRole('heading', { name: '回调异常', exact: true }).waitFor()
+    assert.doesNotMatch(await page.locator('.reader').innerText(), /ord-42|fixture-raw-text/)
     await btn('环境管理').click()
     await btn('添加服务').click()
     await label('服务名称').fill('订单服务')

@@ -16,7 +16,7 @@ services:
       retries: 24
     restart: unless-stopped
   server:
-    image: devdeck-server:1.6.0
+    image: devdeck-server:1.7.0
     build:
       context: .
       dockerfile: Dockerfile.server

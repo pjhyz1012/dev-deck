@@ -5,6 +5,7 @@ import { api } from '../api'
 import { statuses, shortDate } from '../development'
 import { type Run, reason } from '../jenkins'
 import Modal from './Modal.vue'
+const emit = defineEmits<{ local: [id: string] }>()
 const props = defineProps<{ revision: string }>()
 const runs = ref<Run[]>([]),
   error = ref(''),
@@ -149,6 +150,12 @@ defineExpose({ load, prepend, count })
           @click="update(r)"
         >
           <RefreshCw />
+        </button>
+        <button
+          v-if="r.connection === revision && r.number && ['FAILURE', 'UNSTABLE'].includes(r.state)"
+          @click="emit('local', r.id)"
+        >
+          本地诊断
         </button>
         <button v-if="r.number && r.connection === revision" @click="open(r)">
           <Terminal />查看日志

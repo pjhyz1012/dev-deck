@@ -76,7 +76,7 @@ function add() {
                 ? '查看报告'
                 : dev.connections.agent && dev.project.agentJob
                   ? 'DevAgent 诊断'
-                  : '查看日志'
+                  : '本地诊断'
             }}<ArrowUpRight />
           </button>
         </template>

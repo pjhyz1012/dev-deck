@@ -26,6 +26,7 @@ export const shortcuts = {
   inbox: '消息中心',
   ops: '数据与运维',
   ssh: 'SSH 终端',
+  diagnostics: 'AI 研发中心',
   jenkins: 'Jenkins 构建',
   reports: '工作报告',
   projects: '开发中心',
@@ -37,7 +38,16 @@ export type Quick = keyof typeof shortcuts
 export function availableQuick(key: Quick, server: boolean) {
   return (
     server ||
-    !['reports', 'projects', 'debug', 'releases', 'environments', 'ssh', 'jenkins'].includes(key)
+    ![
+      'reports',
+      'projects',
+      'debug',
+      'releases',
+      'environments',
+      'ssh',
+      'jenkins',
+      'diagnostics',
+    ].includes(key)
   )
 }
 export const themes = { auto: '跟随系统', light: '浅色', dark: '深色' }

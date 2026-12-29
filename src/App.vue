@@ -107,6 +107,17 @@ async function logout() {
   }
 }
 const JenkinsCenter = defineAsyncComponent(() => import('./components/JenkinsCenter.vue'))
+const Diagnostics = defineAsyncComponent(() => import('./components/Diagnostics.vue'))
+const diagnosticTarget = ref<
+  { runId: string } | { projectId: string; revision: number; number: number }
+>()
+function localReport(b: Build | string) {
+  const project = dev.project
+  go('diagnostics')
+  if (typeof b === 'string') diagnosticTarget.value = { runId: b }
+  else if (project)
+    diagnosticTarget.value = { projectId: project.id, revision: project.revision, number: b.number }
+}
 const jenkinsTarget = ref('')
 function openJenkins(path: string) {
   go('jenkins')
@@ -135,6 +146,7 @@ const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
 const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
   projects: { name: '开发中心', icon: GitBranch },
+  diagnostics: { name: 'AI 研发中心', icon: Sparkles },
   jenkins: { name: 'Jenkins 构建', icon: Workflow },
   releases: { name: '发布管理', icon: Rocket },
   environments: { name: '环境管理', icon: Server },
@@ -157,7 +169,11 @@ const page = ref<Page>('home')
 const dialog = ref<'' | 'assistant' | 'search' | 'editor' | 'links' | 'layout' | 'import'>('')
 const projects = ref<InstanceType<typeof Projects>>()
 const dev = useDevelopment(
-  () => page.value === 'home' || page.value === 'projects' || dialog.value === 'assistant',
+  () =>
+    page.value === 'home' ||
+    page.value === 'diagnostics' ||
+    page.value === 'projects' ||
+    dialog.value === 'assistant',
 )
 const debug = ref(debugSession())
 const ai = ref(newSession())
@@ -278,6 +294,7 @@ async function openBuild(build: Build, view: BuildView = 'log') {
   projects.value?.open(build, view)
 }
 function diagnose(build: Build) {
+  if (!build.taskId && !(dev.connections.agent && dev.project?.agentJob)) return localReport(build)
   openBuild(
     build,
     build.taskId || (dev.connections.agent && dev.project?.agentJob) ? 'diagnosis' : 'log',
@@ -408,6 +425,7 @@ function go(key: Page) {
     !confirm('离开页面会断开当前 SSH 连接，继续吗？')
   )
     return
+  diagnosticTarget.value = undefined
   jenkinsTarget.value = ''
   if (key !== 'reports') reportTarget.value = ''
   if (key !== 'knowledge') seed.value = undefined
@@ -583,6 +601,7 @@ async function applyBackup() {
                   key !== 'projects' &&
                   key !== 'environments' &&
                   key !== 'debug' &&
+                  key !== 'diagnostics' &&
                   key !== 'jenkins' &&
                   key !== 'ssh' &&
                   key !== 'releases'))
@@ -677,7 +696,19 @@ async function applyBackup() {
           @message="toast"
           @projects="go('projects')"
         />
-        <JenkinsCenter v-if="serverMode && page === 'jenkins'" :target="jenkinsTarget" :dev="dev" />
+        <Diagnostics
+          v-if="serverMode && page === 'diagnostics'"
+          :dev="dev"
+          :target="diagnosticTarget"
+          @projects="go('projects')"
+          @jenkins="openJenkins('')"
+        />
+        <JenkinsCenter
+          @local="localReport"
+          v-if="serverMode && page === 'jenkins'"
+          :target="jenkinsTarget"
+          :dev="dev"
+        />
         <SshTerminal v-if="serverMode && page === 'ssh'" @active="sshActive = $event" />
         <Operations
           v-if="page === 'ops'"
@@ -722,6 +753,7 @@ async function applyBackup() {
           @ask="askInsight('report', $event)"
         />
         <Projects
+          @local="localReport"
           @jenkins="openJenkins"
           @ask="askInsight"
           v-if="page === 'projects'"

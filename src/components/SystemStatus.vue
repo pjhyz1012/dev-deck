@@ -65,7 +65,7 @@ onMounted(refresh)
       <button :disabled="busy || !!checking" @click="refresh"><RefreshCw />刷新配置</button>
     </header>
     <small
-      >DevDeck v1.6.0 · {{ serverMode ? '服务端版' : '本地版' }}
+      >DevDeck v1.7.0 · {{ serverMode ? '服务端版' : '本地版' }}
       <template v-if="at">· {{ at }} 检查</template></small
     >
     <p v-if="serverMode">“已配置”仅表示配置存在。可手动读取当前项目的提交或构建，验证连接。</p>

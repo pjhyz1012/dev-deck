@@ -17,6 +17,7 @@ import { reason, type Overview, type Grant, type Job, type Run } from '../jenkin
 import JenkinsRuns from './JenkinsRuns.vue'
 import JenkinsBuild from './JenkinsBuild.vue'
 import Modal from './Modal.vue'
+const emit = defineEmits<{ local: [id: string] }>()
 const props = defineProps<{ dev: Development; target: string }>()
 const info = ref<Overview>(),
   jobs = ref<Job[]>([]),
@@ -231,7 +232,12 @@ onMounted(init)
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <p v-if="error && tab !== 'history'" role="alert" class="red">{{ error }}</p>
       <div v-show="tab === 'history'">
-        <JenkinsRuns ref="runs" :key="info.settings.revision" :revision="info.settings.revision" />
+        <JenkinsRuns
+          @local="emit('local', $event)"
+          ref="runs"
+          :key="info.settings.revision"
+          :revision="info.settings.revision"
+        />
       </div>
       <template v-if="tab !== 'history'">
         <div v-if="!settings?.ready" class="intro">

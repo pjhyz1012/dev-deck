@@ -59,7 +59,7 @@ class JenkinsController {
         return db.query("SELECT * FROM jenkins_run WHERE owner_id=? ORDER BY created_at DESC LIMIT 100",
             JenkinsController::row,access.owner);
     }
-    private Run get(String id) {
+    Run get(String id) {
         return db.query("SELECT * FROM jenkins_run WHERE owner_id=? AND request_id=?",
             JenkinsController::row,access.owner,id).stream().findFirst()
             .orElseThrow(()->new ResponseStatusException(NOT_FOUND));

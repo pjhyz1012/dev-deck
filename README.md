@@ -1,17 +1,17 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.6.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.7.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、定时工作报告、消息中心、开发中心、发布管理、环境管理、API 调试、SSH 终端、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 服务端版 | 个人登录、MySQL、定时工作报告、消息中心、开发中心、发布管理、环境管理、API 调试、SSH 终端、日志中心、个人知识库、GitLab、Jenkins、AI 研发中心、可选 DevAgent 与 AI 助手和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，支持待办到期提醒、个人知识库和本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
 
 - 服务端首页和开发中心共用项目选择。点击构建编号查看日志，切换「最近提交」或「待合并 MR」查看 GitLab 动态。MR 达到接口返回上限时显示 15+。
 - 构建成功率按最近 20 条记录中成功的次数除以成功、失败和不稳定的总次数计算。异常构建包含失败和不稳定两类。缺少配置、读取失败和暂无记录分别提示。
-- 打开右侧「工作助手」可处理待办。服务端版还可查看异常构建、确认发起 DevAgent 诊断或打开已有报告。在「AI 助手」中可以提问、分析构建、总结提交或生成日报。
+- 打开右侧「工作助手」可处理待办。服务端版还可查看异常构建、进行本地诊断或选择外部 DevAgent。在「AI 助手」中可以提问、分析构建、总结提交或生成日报。
 - 应用导航可切换卡片和列表。开发工具使用 CodeMirror，支持 JSON、SQL、XML 语法高亮和折叠。按 Ctrl / ⌘ + Enter 执行，拖动分隔条调整宽度，双击还原。小屏幕上下排列输入和输出。
 
 ## 自定义首页
@@ -267,9 +267,21 @@ API_WRITE_BASES=https://test.example.internal/orders
 - cURL 导入支持 POSIX 引号、续行、`-X`、`-H`、`-d`、`--data-raw` 等常用参数，要求完整地址能匹配项目服务。只解析文本，不执行命令或读取本地文件。导出会展开变量，分享前请移除密钥和业务数据。
 - 收藏为明文模板，进入工作台数据库和 JSON 备份，最多 50 条。保存前请检查敏感字段，常见明文凭据会被提示改用变量，匹配规则不能识别所有敏感信息。变量按服务环境和配置版本隔离。变量、最近 30 条请求历史仅在当前页面的项目会话中保留，刷新、切换项目或退出即清除，不自动保存响应。
 
+## AI 研发中心（服务端版 v1.7）
+
+服务端启动时通过 Flyway V10 创建模型配置和诊断报告表。升级前备份数据库，确认账号有 CREATE 和 INDEX 权限。
+
+1. 在「Jenkins 构建」连接 Jenkins，在「开发中心」关联任务路径。无需 GitLab、DevAgent、MCP 服务或模型。诊断只读构建与日志，沿用 Jenkins 连接账号的读取权限，无需授予触发构建权限。
+2. 在「AI 研发中心」选择项目、异常构建或输入编号，点「本地诊断」。也可从「开发中心 → 最近构建 → 诊断」进入。已有外部映射时可单独选择本地或 DevAgent。由工作台发起的构建也可从 Jenkins 操作历史进入，无需关联项目。
+3. 只处理已结束的 FAILURE 和 UNSTABLE。按 Jenkins 偏移量读取最多四段、100 万字符、前 2 万行，单次响应上限 8 MiB。以首条规则匹配为线索，展示至多四条同类证据和行号。覆盖 Java、Maven、前端构建、测试、Spring、Git 检出、网络、Docker 和 Jenkins。对比最近 50 条中编号更小的最近成功构建耗时，不推断代码差异。未命中或截断时请核对原始控制台。
+4. 历史按账号保存，支持翻页查看和删除。MySQL 保留任务路径、构建信息、筛选后的证据、建议和最近一次模型复核结果，不保存完整控制台或复核草稿。删除项目不会删除独立报告，请按需要在「诊断历史」中选中并删除。
+5. 可选「预览并复核」。核对模型地址并编辑材料，确认后才发送编辑后的资料和固定诊断提示。常见凭据、私钥等会尝试屏蔽，不能保证识别所有内部信息，请人工检查。调用失败时保留本地报告及上次成功结果。不会执行建议或自动重建。
+
 ## AI 助手（服务端版，可选）
 
-默认关闭。选择公司允许使用的 Chat Completions 兼容服务。在原有 `.env` 中补充以下变量，示例地址和模型名需替换为内网实际值。
+默认关闭。在「AI 研发中心 → 模型设置」填入公司允许的 Chat Completions 兼容服务前缀、模型名称和密钥，或明确勾选无需密钥。测试连接只发送固定的测试消息。保存后立即对工作助手和诊断复核生效。在线地址限独立内网主机或部署时指定的完整前缀。换地址需重新输入密钥，建议用 HTTPS。密钥加密保存在数据库，沿用 `OPS_MASTER_KEY`，未设置时使用工作台登录密码。变更密钥或密码前请确认可重新录入凭证。
+
+也可用以下环境变量设置部署默认值。在线配置优先，点击「恢复部署配置」可删除在线配置。
 
 ```dotenv
 AI_BASE_URL=https://ai.example.internal/v1
@@ -304,7 +316,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.6.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.7.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -370,7 +382,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.6.0
+docker save -o devdeck.tar devdeck:1.7.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

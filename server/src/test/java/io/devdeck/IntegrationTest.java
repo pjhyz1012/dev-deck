@@ -29,6 +29,7 @@ class IntegrationTest {
     @Autowired ObjectMapper json;
     static HttpServer stub;
     static final String LOG_ID = "11111111-1111-1111-1111-111111111111";
+    static AtomicInteger modelCalls=new AtomicInteger();
     static AtomicInteger sentHooks=new AtomicInteger();
     static AtomicInteger launches=new AtomicInteger();
     static AtomicInteger submitted = new AtomicInteger();
@@ -87,6 +88,7 @@ class IntegrationTest {
             if (path.equals("/v1/chat/completions") && exchange.getRequestMethod().equals("POST")
                     && "Bearer key-in-server".equals(headers.getFirst("Authorization"))) {
                 var input=new ObjectMapper().readTree(exchange.getRequestBody());
+                modelCalls.incrementAndGet();
                 var messages=input.path("messages");
                 if (input.path("model").asText().equals("private-model") && messages.size()==2
                         && messages.get(0).path("role").asText().equals("system")
@@ -94,6 +96,8 @@ class IntegrationTest {
                     data="""
                         {"choices":[{"message":{"content":"模型返回"}}]}
                         """;
+                else if(List.of("仅此内容","连接测试").contains(messages.get(1).path("content").asText()))
+                    data="{\"choices\":[{\"message\":{\"content\":\"复核成功\"}}]}";
                 else data="{}";
             }
             if ("test-git".equals(headers.getFirst("PRIVATE-TOKEN"))) {
@@ -109,6 +113,20 @@ class IntegrationTest {
                     data="[{\"iid\":12,\"title\":\"MR\"}]";
             }
             if ("Basic dXNlcjp0b2tlbg==".equals(headers.getFirst("Authorization"))) {
+                if(path.equals("/job/regression/17/api/json"))
+                    data="{\"number\":17,\"queueId\":123,\"building\":false,\"result\":\"FAILURE\"}";
+                if(path.equals("/job/regression/api/json"))
+                    data="""
+                        {"builds":[{"number":18,"result":"SUCCESS"},{"number":15,"duration":23000,"result":"SUCCESS"},
+                         {"number":14,"result":"SUCCESS"}]}
+                        """;
+                if(path.equals("/job/regression/17/logText/progressiveText")) {
+                    boolean first="start=0".equals(query);
+                    exchange.getResponseHeaders().set("X-Text-Size",first?"99":"200");
+                    exchange.getResponseHeaders().set("X-More-Data",String.valueOf(first));
+                    data=first?"\npassword=hidden cannot find symbol\n-----BEGIN PRIVATE KEY-----\nAssertionError hidden\n-----END PRIVATE KEY-----\nerror T"
+                        :"S2345: key-in-server number not assignable\nAuthorization: Bearer hidden TS1234: err\n";
+                }
                 if(path.equals("/whoAmI/api/json"))data="{\"authenticated\":true}";
                 if(path.equals("/api/json"))data="{\"jobs\":[]}";
                 if(path.equals("/job/sample/api/json"))data="""
@@ -237,20 +255,92 @@ class IntegrationTest {
                 .andExpect(jsonPath("$.limited").value(false));
     }
 
+    @Test void localDiagnosticsAreScopedAndOnlyReviewedOnConfirmation(@Autowired Models models,
+            @Autowired JenkinsAccess access) throws Exception {
+        String project=java.util.UUID.randomUUID().toString(),run=java.util.UUID.randomUUID().toString();
+        db.update("INSERT INTO deck_project(id,owner_id,name,gitlab_id,job_path,agent_project,agent_job,revision) VALUES(?,?,?,?,?,?,?,1)",
+            project,"operator","regression","","regression","","");
+        db.update("INSERT INTO jenkins_run(request_id,owner_id,connection_id,job_path,created_at,state,queue_id,build_no) VALUES(?,?,?,?,?,?,?,?)",
+            run,"operator",access.current().settings().revision(),"regression",1,"FAILURE",123,17);
+        var actor=user("operator");
+        String path="/api/diagnostics";
+        String source=json.writeValueAsString(new BuildDiagnostics.Source(project,1,17,null));
+        int count=modelCalls.get();
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(post(path).with(actor).contentType("application/json").content(source)).andExpect(status().isForbidden());
+        mvc.perform(post(path).with(user("other")).with(csrf()).contentType("application/json").content(source))
+            .andExpect(status().isNotFound());
+        String data=mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(source))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.analysis.evidence[0].line").value(6))
+            .andExpect(jsonPath("$.analysis.previous.number").value(15))
+            .andExpect(jsonPath("$.entry.category").value("TypeScript 类型检查异常"))
+            .andReturn().getResponse().getContentAsString(UTF_8);
+        Assertions.assertFalse(data.contains("hidden") || data.contains("key-in-server"));
+        String detail=path+"/"+json.readTree(data).at("/entry/id").asText();
+        mvc.perform(get(detail).with(user("other"))).andExpect(status().isNotFound());
+        mvc.perform(delete(detail).with(user("other")).with(csrf())).andExpect(status().isNotFound());
+        String revision=models.current().settings().revision();
+        var input=json.createObjectNode().put("confirmed",false).put("revision",revision).put("text","仅此内容");
+        mvc.perform(post(detail+"/ai").with(actor).with(csrf()).contentType("application/json").content(input.toString()))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(detail+"/ai").with(actor).with(csrf()).contentType("application/json")
+            .content(input.put("confirmed",true).put("revision","old").toString())).andExpect(status().isConflict());
+        assertEquals(count,modelCalls.get());
+        mvc.perform(post(detail+"/ai").with(actor).with(csrf()).contentType("application/json")
+            .content(input.put("revision",revision).toString())).andExpect(jsonPath("$.answer").value("复核成功"));
+        mvc.perform(post(detail+"/ai").with(actor).with(csrf()).contentType("application/json")
+            .content(input.put("text","invalid reply").toString())).andExpect(status().isBadGateway());
+        mvc.perform(get(detail).with(actor)).andExpect(jsonPath("$.answer").value("复核成功"));
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$[0].model").value("private-model"));
+        mvc.perform(delete(detail).with(actor).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(detail).with(actor)).andExpect(status().isNotFound());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json")
+            .content(json.writeValueAsString(Map.of("runId",run)))).andExpect(status().isOk());
+        db.update("DELETE FROM jenkins_run WHERE request_id=?",run);
+        db.update("DELETE FROM deck_project WHERE id=?",project);
+        db.update("DELETE FROM diagnostic_report WHERE job_path='regression'");
+    }
+
+    @Test void onlineModelSettingsAreEncryptedAndRestorable(@Autowired Models models) throws Exception {
+        var actor=user("operator");
+        var original=models.current().settings();
+        String path="/api/assistant/settings";
+        String input=json.writeValueAsString(new Models.Update(base()+"/v1","private-model","key-in-server",false,original.revision()));
+        mvc.perform(post(path+"/test").with(actor).with(csrf()).contentType("application/json").content(input))
+            .andExpect(status().isOk());
+        mvc.perform(put(path).with(actor).with(csrf()).contentType("application/json").content(input))
+            .andExpect(jsonPath("$.online").value(true)).andExpect(jsonPath("$.key").doesNotExist());
+        var saved=models.current().settings();
+        try {
+            Assertions.assertNotEquals("key-in-server",db.queryForObject("SELECT encrypted_key FROM model_settings",String.class));
+            models.load();
+            assertEquals("key-in-server",models.current().secret());
+            Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                ()->models.validate(new Models.Update("http://10.20.30.40/v1","test","",false,saved.revision())));
+            db.update("UPDATE model_settings SET model_name='modified'");
+            models.load();
+            Assertions.assertTrue(models.current().settings().locked());
+            Assertions.assertFalse(models.current().settings().enabled());
+        } finally { models.restore(saved.revision()); }
+        assertEquals(original,models.current().settings());
+    }
+
     @Test void assistantOffByDefault(@Autowired Remote remote) {
-        var assistant = new Assistant(remote, "", "", "");
-        assertEquals(new Assistant.Configuration(false, "", ""), assistant.configuration());
+        var models=new Models(remote,db,null,null,"disabled","","","");
+        models.load();
+        var assistant=new Assistant(models);
+        Assertions.assertFalse(assistant.configuration().enabled());
         var failure = Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
-            () -> assistant.ask(new Assistant.Request("chat", "hello", "", true)));
+            () -> assistant.ask(new Assistant.Request("chat", "hello", "", true,assistant.configuration().revision())));
         assertEquals(503, failure.getStatusCode().value());
     }
 
-    @Test void assistantRequiresAuthCsrfConfirmationAndBoundedInput() throws Exception {
+    @Test void assistantRequiresAuthCsrfConfirmationAndBoundedInput(@Autowired Models models) throws Exception {
         String path="/api/assistant";
         var actor=user("operator");
         var input="""
-            {"mode":"chat","question":"问题","context":"测试","confirmed":true}
-            """;
+            {"mode":"chat","question":"问题","context":"测试","confirmed":true,"revision":"%s"}
+            """.formatted(models.current().settings().revision());
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.model").value("private-model"))

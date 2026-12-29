@@ -354,7 +354,14 @@ try {
     }
     if (path.startsWith('projects/p1/')) return route.fulfill({ status: 502 })
     if (path.startsWith('projects/p2/')) return route.fulfill({ json: [] })
+    const entry={id:'d1',job:'esb/api-gateway',number:248,at:+time,category:'自动化测试失败'}
+    const report={entry,analysis:{result:'FAILURE',duration:82000,previous:{number:247,duration:126000,timestamp:+time-3600000},
+      evidence:[{line:104,text:'AssertionFailedError: RouteConfigTest expected: <200> but was: <404>'}],
+      guidance:{fix:'打开测试报告，定位第一个失败用例及实际值与期望值的差异。',verification:'先复测该用例，再验证完整测试集。',unknown:'根据首条匹配日志归类，需结合失败阶段验证，可能存在其他原因。'}}}
     const data = {
+      'assistant/settings':{url:'https://ai.intra/v1',model:'DevDeck Demo',enabled:true,online:true,hasKey:true,revision:'a1'},
+      diagnostics:req.method()==='POST'?report:[entry],
+      'diagnostics/d1':report,
       session: { username: 'demo', token: 'demo' },
       workspace: { revision: 1, data: w },
       projects: list,
@@ -388,7 +395,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-160-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-170-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -406,6 +413,19 @@ try {
   await btn('查看构建 #248 日志').waitFor()
   await p.getByText('82%', { exact: true }).waitFor()
   await shot('Home')
+  await btn('AI 研发中心').click()
+  await btn('预览并复核').waitFor()
+  await btn('本地诊断').click()
+  await btn('预览并复核').waitFor()
+  await checkWidths('diagnostics')
+  await shot('Diagnostics')
+  await btn('预览并复核').click()
+  assert.match(await p.getByLabel('发送资料').inputValue(), /RouteConfigTest/)
+  await btn('取消').click()
+  await btn('模型设置').click()
+  await p.getByLabel('模型名称').waitFor()
+  await checkWidths('model settings')
+  await btn('关闭').click()
   await btn('Jenkins 构建').click()
   await btn('授权构建').waitFor()
   assert.equal(await btn('刷新历史').isVisible(),false)

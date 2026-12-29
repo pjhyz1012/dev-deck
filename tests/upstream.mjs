@@ -105,10 +105,12 @@ createServer(async (req, res) => {
       builds: [{ number: 7, result: 'FAILURE', timestamp: 1700000000000, duration: 91000 }],
     })
   }
+  if (path === '/job/team/job/sample/7/api/json')
+    return json({number:7, result:'FAILURE',building:false,timestamp:1700000000000,duration:91000})
   if (path === '/job/team/job/sample/7/logText/progressiveText') {
     const first = url.searchParams.get('start') === '0'
     res.writeHead(200, { 'X-Text-Size': first ? '6' : '12', 'X-More-Data': String(first) })
-    return res.end(first ? '开始' : '结束')
+    return res.end(first ? '开始' : '结束\n[ERROR] cannot find symbol\npassword=hide-me cannot find symbol')
   }
   if (path === '/v1/chat/completions' && req.method === 'POST') {
     let text = ''
@@ -118,7 +120,7 @@ createServer(async (req, res) => {
       req.headers.authorization !== 'Bearer fixture-key' ||
       body.model !== 'fixture-model' ||
       body.messages[0]?.role !== 'system' ||
-      !body.messages[1]?.content.includes('fix workflow')
+      !body.messages[1]?.content.includes('fix workflow') && !['连接测试','核对编译'].includes(body.messages[1]?.content)
     )
       return json({}, 400)
     return json({ choices: [{ message: { role: 'assistant', content: '测试摘要 · 修复工作流' } }] })

@@ -31,7 +31,7 @@ import type { Task } from '../model'
 const props = defineProps<{ session: Session; dev: Development; tasks: Task[] }>()
 defineEmits<{ release: [text: string]; record: [text: string]; note: [text: string] }>()
 const icons = { chat: MessageCircle, build: Terminal, commits: GitCommitHorizontal, daily: FileText }
-const config = ref<{ enabled: boolean; model: string; origin: string }>()
+const config = ref<{ enabled: boolean; model: string; origin: string; revision: string }>()
 const configError = ref('')
 const d = computed(() => props.session.draft)
 const copied = ref(false)
@@ -146,10 +146,11 @@ function preview() {
 }
 const errors: Record<number, string> = {
   400: '请求无效，请返回检查输入',
-  404: '找不到模型接口，请核对 AI_BASE_URL 和模型名称',
-  424: '模型网关拒绝访问，请检查服务端 AI_API_KEY 和模型权限',
+  404: '找不到模型接口，请核对模型接口前缀和名称',
+  409: '模型配置有变动，请重新打开助手并核对发送目标',
+  424: '模型网关拒绝访问，请检查密钥和模型权限',
   502: '未得到有效回答，请检查模型名称和网关返回格式',
-  503: '请先在服务端配置 AI_BASE_URL 和 AI_MODEL',
+  503: '请先在 AI 研发中心配置模型',
   504: '模型响应超时，请缩短资料后重试',
 }
 async function send() {
@@ -161,7 +162,13 @@ async function send() {
     const { answer } = await api<{ answer: string }>(
       'assistant',
       'POST',
-      { mode: state.mode, question: state.question, context: state.context, confirmed: true },
+      {
+        mode: state.mode,
+        question: state.question,
+        context: state.context,
+        confirmed: true,
+        revision: config.value?.revision,
+      },
       100000,
     )
     state.answer = answer
@@ -207,7 +214,7 @@ async function copy() {
     <p v-else-if="!config">正在检查模型配置…</p>
     <template v-else-if="!config.enabled">
       <div class="identity"><Bot /><b>尚未配置 AI 助手</b></div>
-      <p>在服务端 .env 中填写 AI_BASE_URL 和 AI_MODEL，按需填写 AI_API_KEY，再重新创建服务容器。</p>
+      <p>请在「AI 研发中心 → 模型设置」中配置模型地址、名称和密钥。</p>
       <small>支持兼容 Chat Completions 的内网模型。现有 DevAgent 诊断仍可从「工作概览」使用。</small>
     </template>
     <template v-else>

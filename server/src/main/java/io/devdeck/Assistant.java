@@ -1,6 +1,6 @@
 package io.devdeck;
 
-import org.springframework.beans.factory.annotation.Value;
+import java.security.Principal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -14,22 +14,39 @@ import static org.springframework.http.HttpStatus.*;
 @RestController
 @RequestMapping("/api/assistant")
 class Assistant {
-    private final Remote.Endpoint gateway;
-    private final Configuration config;
+    private final Models models;
     private final Semaphore slots = new Semaphore(2);
 
-    Assistant(Remote remote, @Value("${deck.ai-url}") String url,
-              @Value("${deck.ai-model}") String model, @Value("${deck.ai-key}") String key) {
-        gateway = remote.new Endpoint(model.isBlank() ? "" : url,
-                key.isBlank() ? null : "Authorization", "Bearer " + key.strip(), 90000);
-        boolean enabled = gateway.ready() && !model.isBlank();
-        config = enabled
-            ? new Configuration(true, model.strip(), URI.create(url.strip()).resolve("/").toString())
-            : new Configuration(false, "", "");
+    Assistant(Models models) { this.models=models; }
+
+    record Configuration(boolean enabled, String model, String origin, String revision) {}
+    record Request(String mode, String question, String context, boolean confirmed, String revision) {}
+    record Restore(String revision) {}
+    private void authorize(Principal actor) {
+        if(!models.owner.equals(actor.getName()))throw new ResponseStatusException(FORBIDDEN);
     }
 
-    record Configuration(boolean enabled, String model, String origin) {}
-    record Request(String mode, String question, String context, boolean confirmed) {}
+    @GetMapping("/settings")
+    Models.Settings settings(Principal actor) {
+        authorize(actor);
+        return models.current().settings();
+    }
+    @PutMapping("/settings")
+    Models.Settings save(Principal actor,@RequestBody Models.Update input) {
+        authorize(actor);
+        return models.save(input);
+    }
+    @PostMapping("/settings/restore")
+    Models.Settings restore(Principal actor,@RequestBody Restore input) {
+        authorize(actor);
+        return models.restore(input.revision);
+    }
+    @PostMapping("/settings/test")
+    Answer test(Principal actor,@RequestBody Models.Update input) {
+        authorize(actor);
+        complete(models.validate(input),"仅回答 OK","连接测试");
+        return new Answer("连接成功");
+    }
     record Answer(String answer) {}
 
     private static final Map<String,String> TASKS = Map.of(
@@ -40,11 +57,15 @@ class Assistant {
     );
 
     @GetMapping
-    Configuration configuration() { return config; }
+    Configuration configuration() {
+        var s=models.current().settings();
+        return new Configuration(s.enabled(),s.enabled()?s.model():"",
+            s.enabled()?URI.create(s.url()).resolve("/").toString():"",s.revision());
+    }
 
     @PostMapping
     Answer ask(@RequestBody Request input) {
-        if (!config.enabled()) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+
         if (!input.confirmed() || input.mode() == null || !TASKS.containsKey(input.mode())
                 || input.question() == null || input.question().isBlank() || input.context() == null)
             throw new ResponseStatusException(BAD_REQUEST);
@@ -58,16 +79,22 @@ class Assistant {
             """ + TASKS.get(input.mode());
         String user = input.question() + (input.context().isBlank() ? "" : "\n\n参考资料\n" + input.context());
 
+        return complete(models.check(input.revision),system,user);
+    }
+
+    Answer complete(Models.Connection target,String system,String user) {
+        var config=target.settings();
+        if(!config.enabled())throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         // The browser cannot supply a gateway, credentials, roles, model or tool definitions.
         if (!slots.tryAcquire()) throw new ResponseStatusException(TOO_MANY_REQUESTS);
         try {
-            var response = gateway.jsonRequest("/chat/completions", Map.of(
+            var response = target.gateway().jsonRequest("/chat/completions", Map.of(
                 "model", config.model(), "stream", false,
                 "messages", List.of(Map.of("role","system","content",system), Map.of("role","user","content",user))));
             var choice = response.path("choices").path(0);
             var content = choice.path("message").path("content");
             if (!content.isTextual() || content.asText().isBlank()) throw new ResponseStatusException(BAD_GATEWAY);
-            String answer = content.asText().strip();
+            String answer = target.mask(content.asText().strip());
             boolean clipped = answer.length() > 32000 || "length".equals(choice.path("finish_reason").asText());
             if (answer.length() > 32000) answer = answer.substring(0, 32000);
             return new Answer(answer + (clipped ? "\n\n[回答已截断，可缩小范围后重试]" : ""));

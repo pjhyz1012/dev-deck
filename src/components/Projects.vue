@@ -31,7 +31,11 @@ import {
   duration,
   shortDate,
 } from '../development'
-const emit = defineEmits<{ jenkins: [path: string]; ask: [kind: 'change' | 'fault', text: string] }>()
+const emit = defineEmits<{
+  local: [build: Build]
+  jenkins: [path: string]
+  ask: [kind: 'change' | 'fault', text: string]
+}>()
 const inspecting = ref<Change>()
 function review(text: string) {
   inspecting.value = undefined
@@ -95,7 +99,7 @@ async function save(remove = false) {
       await api('projects/' + p.id + '?revision=' + p.revision, 'DELETE')
     } else {
       if (!!p.agentJob !== !!p.agentProject || (p.agentJob && !p.jobPath))
-        throw new Error('启用诊断时，请填全 Jenkins 任务路径及 DevAgent 的两个映射键')
+        throw new Error('启用外部 DevAgent 诊断时，请填全 Jenkins 任务路径及 DevAgent 的两个映射键')
       target = (await api<Project>('projects', 'POST', p)).id
     }
     await props.dev.init(target)
@@ -123,6 +127,8 @@ function close() {
   current.value = undefined
 }
 function open(build: Build, mode: 'log' | 'diagnosis') {
+  if (mode === 'diagnosis' && !build.taskId && (!connections.value.agent || !project.value?.agentJob))
+    return emit('local', build)
   close()
   current.value = build
   view.value = mode
@@ -333,7 +339,7 @@ onBeforeUnmount(close)
               >DevAgent 任务键<input maxlength="100" placeholder="jobKey" v-model.trim="editor.agentJob"
             /></label>
           </div>
-          <p>仅名称必填。服务地址和令牌由服务端配置。更改任务映射会清除本项目的诊断关联。</p>
+          <p>本地诊断只需关联 Jenkins 任务。DevAgent 两个映射键可留空，更改映射会清除外部诊断关联。</p>
         </template>
         <p v-else>
           确定删除「{{ editor.name }}」及其环境配置、健康记录和诊断关联？远端仓库、构建与报告将保留。
@@ -364,6 +370,13 @@ onBeforeUnmount(close)
       "
       @close="close"
     >
+      <div
+        v-if="view === 'diagnosis' && ['FAILURE', 'UNSTABLE'].includes(current.result)"
+        class="row wrap"
+      >
+        <button @click="emit('local', current)"><Stethoscope />本地诊断</button
+        ><small>在 DevDeck 内分析，无需外部服务</small>
+      </div>
       <template v-if="view === 'log'">
         <div class="row wrap">
           <label class="check"><input type="checkbox" v-model="follow" />跟随最新日志</label><i />
@@ -372,7 +385,7 @@ onBeforeUnmount(close)
         <pre ref="logBox">{{ log || (busy ? '正在读取…' : '暂无日志') }}</pre>
       </template>
       <p v-else-if="!connections.agent || !project?.agentJob">
-        请先配置服务端 DEVAGENT_URL、DEVAGENT_KEY 和项目中的诊断映射。
+        读取外部报告需配置 DevAgent 连接及项目映射，仍可使用本地诊断。
       </p>
       <template v-else-if="current.taskId">
         <div class="row wrap">

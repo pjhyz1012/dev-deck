@@ -50,7 +50,7 @@ class Remote {
         Endpoint(String url,String header,String value,int timeout) {
             this(url,header,value,timeout,false);
         }
-        private Endpoint(String url,String header,String value,int timeout,boolean intranet) {
+        Endpoint(String url,String header,String value,int timeout,boolean intranet) {
             this.intranet=intranet;
             this.timeout=timeout;
             this.base=url.strip().replaceAll("/+$","");
@@ -62,6 +62,13 @@ class Remote {
                         !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())))
                     throw new IllegalArgumentException("Expected an HTTP(S) service base URL");
             }
+        }
+        String mask(String text) {
+            if (!value.startsWith("Basic ")) return text;
+            String encoded=value.substring(6);
+            String pair=new String(Base64.getDecoder().decode(encoded),UTF_8);
+            String token=pair.substring(pair.indexOf(':')+1);
+            return text.replace(encoded,"[REDACTED]").replace(token,"[REDACTED]");
         }
         boolean ready() { return !base.isBlank() && (header==null || !value.isBlank()); }
         JsonNode get(String path) { return jsonRequest(path,null); }

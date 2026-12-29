@@ -92,7 +92,7 @@ export function useDevelopment(active: () => boolean) {
     if (!p) return ''
     if (key === 'builds') {
       if (!p.jobPath) return '请在项目中填写 Jenkins 任务路径'
-      if (!connections.value.jenkins) return '请在服务端配置 Jenkins 地址、用户名和令牌'
+      if (!connections.value.jenkins) return '请在「Jenkins 构建」配置连接'
     } else {
       if (!p.gitlabId) return '请在项目中填写 GitLab 数字项目 ID'
       if (!connections.value.gitlab) return '请在服务端配置 GitLab 地址和令牌'

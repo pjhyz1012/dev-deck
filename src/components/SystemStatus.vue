@@ -3,6 +3,7 @@ import { onMounted, ref, computed, watch } from 'vue'
 import { Activity, RefreshCw, CircleCheck, MinusCircle } from '@lucide/vue'
 import { api, serverMode } from '../api'
 import type { Development } from '../development'
+defineEmits<{ jenkins: [] }>()
 const props = defineProps<{ dev: Development; interval: number; issues: string[]; failed: string[] }>()
 type Item = { key: string; label: string; configured: boolean; detail: string }
 const rows = ref<Item[]>([])
@@ -64,7 +65,7 @@ onMounted(refresh)
       <button :disabled="busy || !!checking" @click="refresh"><RefreshCw />刷新配置</button>
     </header>
     <small
-      >DevDeck v1.5.0 · {{ serverMode ? '服务端版' : '本地版' }}
+      >DevDeck v1.6.0 · {{ serverMode ? '服务端版' : '本地版' }}
       <template v-if="at">· {{ at }} 检查</template></small
     >
     <p v-if="serverMode">“已配置”仅表示配置存在。可手动读取当前项目的提交或构建，验证连接。</p>
@@ -85,6 +86,7 @@ onMounted(refresh)
           <small>{{
             item.configured ? (['database', 'storage'].includes(item.key) ? '正常' : '已配置') : '未启用'
           }}</small>
+          <button v-if="item.key === 'jenkins'" @click="$emit('jenkins')">配置与授权</button>
           <button
             v-if="
               item.configured && (item.key === 'gitlab' || item.key === 'jenkins') && linked[item.key]

@@ -60,13 +60,30 @@ class OpsStore {
     }
 
     Source unlock(Row row) {
+        return row.source().withPassword(decrypt(row.revision(),row.metadata(),row.encrypted()));
+    }
+
+    String decrypt(String revision,String metadata,String encrypted) {
         try {
-            byte[] data=Base64.getDecoder().decode(row.encrypted());
+            byte[] data=Base64.getDecoder().decode(encrypted);
             if(data.length<28) throw new GeneralSecurityException();
-            var cipher=cipher(Cipher.DECRYPT_MODE,row.revision(),row.metadata(),Arrays.copyOf(data,12));
-            return row.source().withPassword(new String(cipher.doFinal(data,12,data.length-12),UTF_8));
+            var cipher=cipher(Cipher.DECRYPT_MODE,revision,metadata,Arrays.copyOf(data,12));
+            return new String(cipher.doFinal(data,12,data.length-12),UTF_8);
         } catch(GeneralSecurityException | IllegalArgumentException invalid) {
             throw new ResponseStatusException(PRECONDITION_FAILED);
+        }
+    }
+
+    String encrypt(String revision,String json,String secretValue) {
+        try {
+            byte[] iv=new byte[12];
+            random.nextBytes(iv);
+            byte[] encrypted=cipher(Cipher.ENCRYPT_MODE,revision,json,iv).doFinal(secretValue.getBytes(UTF_8));
+            var data=Arrays.copyOf(iv,12+encrypted.length);
+            System.arraycopy(encrypted,0,data,12,encrypted.length);
+            return Base64.getEncoder().encodeToString(data);
+        } catch(GeneralSecurityException failure) {
+            throw new ResponseStatusException(INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -74,12 +91,7 @@ class OpsStore {
         String revision=UUID.randomUUID().toString();
         try {
             String json=mapper.writeValueAsString(s.withPassword(null));
-            byte[] iv=new byte[12];
-            random.nextBytes(iv);
-            byte[] encrypted=cipher(Cipher.ENCRYPT_MODE,revision,json,iv).doFinal(s.password().getBytes(UTF_8));
-            var data=Arrays.copyOf(iv,12+encrypted.length);
-            System.arraycopy(encrypted,0,data,12,encrypted.length);
-            String value=Base64.getEncoder().encodeToString(data);
+            String value=encrypt(revision,json,s.password());
             if(previous==null) {
                 db.update("INSERT INTO ops_source (owner_id,source_id,revision,metadata_json,encrypted_password) VALUES (?,?,?,?,?)",
                         owner,s.id(),revision,json,value);
@@ -87,7 +99,7 @@ class OpsStore {
                     revision,json,value,owner,s.id(),previous)!=1) throw new ResponseStatusException(CONFLICT);
         } catch(DuplicateKeyException race) {
             throw new ResponseStatusException(CONFLICT);
-        } catch(GeneralSecurityException | JsonProcessingException failure) {
+        } catch(JsonProcessingException failure) {
             throw new ResponseStatusException(INTERNAL_SERVER_ERROR);
         }
     }

@@ -21,6 +21,7 @@ import {
   Send,
   Server,
   SquareTerminal,
+  Workflow,
   Sparkles,
   RotateCcw,
   List,
@@ -105,6 +106,12 @@ async function logout() {
     toast('退出失败，请刷新页面确认登录状态')
   }
 }
+const JenkinsCenter = defineAsyncComponent(() => import('./components/JenkinsCenter.vue'))
+const jenkinsTarget = ref('')
+function openJenkins(path: string) {
+  go('jenkins')
+  jenkinsTarget.value = path
+}
 const SshTerminal = defineAsyncComponent(() => import('./components/SshTerminal.vue'))
 const sshActive = ref(false)
 const Operations = defineAsyncComponent(() => import('./components/Operations.vue'))
@@ -128,6 +135,7 @@ const deckLogo = import.meta.env.BASE_URL + 'deck.svg'
 const pages = {
   home: { name: '工作首页', icon: LayoutDashboard },
   projects: { name: '开发中心', icon: GitBranch },
+  jenkins: { name: 'Jenkins 构建', icon: Workflow },
   releases: { name: '发布管理', icon: Rocket },
   environments: { name: '环境管理', icon: Server },
   debug: { name: 'API 调试', icon: Send },
@@ -400,6 +408,7 @@ function go(key: Page) {
     !confirm('离开页面会断开当前 SSH 连接，继续吗？')
   )
     return
+  jenkinsTarget.value = ''
   if (key !== 'reports') reportTarget.value = ''
   if (key !== 'knowledge') seed.value = undefined
   page.value = key
@@ -574,6 +583,7 @@ async function applyBackup() {
                   key !== 'projects' &&
                   key !== 'environments' &&
                   key !== 'debug' &&
+                  key !== 'jenkins' &&
                   key !== 'ssh' &&
                   key !== 'releases'))
             "
@@ -667,6 +677,7 @@ async function applyBackup() {
           @message="toast"
           @projects="go('projects')"
         />
+        <JenkinsCenter v-if="serverMode && page === 'jenkins'" :target="jenkinsTarget" :dev="dev" />
         <SshTerminal v-if="serverMode && page === 'ssh'" @active="sshActive = $event" />
         <Operations
           v-if="page === 'ops'"
@@ -710,7 +721,13 @@ async function applyBackup() {
           @message="toast"
           @ask="askInsight('report', $event)"
         />
-        <Projects @ask="askInsight" v-if="page === 'projects'" ref="projects" :dev="dev" />
+        <Projects
+          @jenkins="openJenkins"
+          @ask="askInsight"
+          v-if="page === 'projects'"
+          ref="projects"
+          :dev="dev"
+        />
         <template v-if="page === 'home'">
           <template v-if="serverMode">
             <div class="welcome-line row wrap">
@@ -1028,6 +1045,7 @@ async function applyBackup() {
             <small v-else>每次导入前自动保留一个恢复点。</small>
           </article>
           <SystemStatus
+            @jenkins="openJenkins('')"
             :dev="dev"
             :interval="inbox.view.interval"
             :issues="inbox.view.issues"

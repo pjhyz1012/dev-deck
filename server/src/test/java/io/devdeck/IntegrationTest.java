@@ -30,6 +30,7 @@ class IntegrationTest {
     static HttpServer stub;
     static final String LOG_ID = "11111111-1111-1111-1111-111111111111";
     static AtomicInteger sentHooks=new AtomicInteger();
+    static AtomicInteger launches=new AtomicInteger();
     static AtomicInteger submitted = new AtomicInteger();
 
     @DynamicPropertySource
@@ -108,6 +109,29 @@ class IntegrationTest {
                     data="[{\"iid\":12,\"title\":\"MR\"}]";
             }
             if ("Basic dXNlcjp0b2tlbg==".equals(headers.getFirst("Authorization"))) {
+                if(path.equals("/whoAmI/api/json"))data="{\"authenticated\":true}";
+                if(path.equals("/api/json"))data="{\"jobs\":[]}";
+                if(path.equals("/job/sample/api/json"))data="""
+                    {"fullName":"sample","_class":"hudson.model.FreeStyleProject","buildable":true,
+                     "property":[{"parameterDefinitions":[{"name":"ENV","_class":"hudson.model.ChoiceParameterDefinition",
+                     "choices":["DEV","TEST"]}]}]}
+                    """;
+                if(path.equals("/job/secrets/api/json"))data="""
+                    {"fullName":"secrets","_class":"org.jenkinsci.plugins.workflow.job.WorkflowJob","buildable":true,
+                     "property":[{"parameterDefinitions":[{"name":"KEY","_class":"hudson.model.PasswordParameterDefinition"}]}]}
+                    """;
+                if(path.equals("/job/sample/buildWithParameters") && exchange.getRequestMethod().equals("POST")
+                    && new String(exchange.getRequestBody().readAllBytes(),UTF_8).equals("ENV=TEST")){
+                    launches.incrementAndGet();
+                    exchange.getResponseHeaders().set("Location","/queue/item/901/");
+                    exchange.sendResponseHeaders(201,-1);
+                    exchange.close();
+                    return;
+                }
+                if(path.equals("/job/sample/api/json") && query.startsWith("tree=builds"))
+                    data="{\"builds\":[{\"number\":26,\"queueId\":902},{\"number\":25,\"queueId\":901}]}";
+                if(path.equals("/job/sample/25/api/json"))
+                    data="{\"number\":25,\"queueId\":901,\"building\":false,\"result\":\"SUCCESS\"}";
                 if (path.equals("/job/team/job/构建/9/api/json"))
                     data="""
                         {"number":9,"result":"SUCCESS","building":false,"timestamp":123}
@@ -481,6 +505,85 @@ class IntegrationTest {
                 .content(input.replace("/echo","/start"))).andExpect(jsonPath("$.status").value(302));
         mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json")
                 .content(input.replace("/echo","/large"))).andExpect(status().isPayloadTooLarge());
+    }
+
+    @Test void jenkinsBuildsRequireConfirmedLiveGrantAndMatchTheOriginalQueue() throws Exception {
+        var actor=user("operator");
+        var path="/api/jenkins";
+        mvc.perform(get(path).with(user("other"))).andExpect(status().isForbidden());
+        String rev=json.readTree(mvc.perform(get(path).with(actor)).andReturn().getResponse()
+            .getContentAsByteArray()).path("settings").path("revision").asText();
+        var grant=json.createObjectNode().put("path","sample").put("revision",rev).put("confirmed",false);
+        mvc.perform(post(path+"/grants").with(actor).with(csrf()).contentType("application/json")
+            .content(grant.toString())).andExpect(status().isForbidden());
+        grant.put("confirmed",true).put("path","secrets");
+        mvc.perform(post(path+"/grants").with(actor).with(csrf()).contentType("application/json")
+            .content(grant.toString())).andExpect(status().isNotImplemented());
+        grant.put("path","sample");
+        String id=json.readTree(mvc.perform(post(path+"/grants").with(actor).with(csrf()).contentType("application/json")
+            .content(grant.toString())).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray())
+            .path("grants").get(0).path("id").asText();
+        String key=java.util.UUID.randomUUID().toString();
+        var request=json.createObjectNode().put("grantId",id).put("requestId",key).put("path","sample")
+            .put("confirmed",true);
+        request.putObject("parameters").put("ENV","PROD");
+        String runs=path+"/runs";
+        mvc.perform(post(runs).with(actor).with(csrf()).contentType("application/json")
+            .content(request.toString())).andExpect(status().isBadRequest());
+        request.putObject("parameters").put("ENV","TEST");
+        mvc.perform(post(runs).with(actor).contentType("application/json")
+            .content(request.toString())).andExpect(status().isForbidden());
+        mvc.perform(post(runs).with(actor).with(csrf()).contentType("application/json")
+            .content(request.put("confirmed",false).toString())).andExpect(status().isForbidden());
+        mvc.perform(post(runs).with(actor).with(csrf()).contentType("application/json")
+            .content(request.put("confirmed",true).put("path","other").toString())).andExpect(status().isConflict());
+        for(int i=0;i<2;i++)
+            mvc.perform(post(runs).with(actor).with(csrf()).contentType("application/json")
+                .content(request.put("path","sample").toString())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.queue").value(901)).andExpect(jsonPath("$.parameters").doesNotExist());
+        mvc.perform(post(runs+"/"+key+"/refresh").with(actor).with(csrf()))
+            .andExpect(jsonPath("$.number").value(25)).andExpect(jsonPath("$.state").value("SUCCESS"));
+        mvc.perform(delete(path+"/grants/"+id).with(actor).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(runs).with(actor).with(csrf()).contentType("application/json")
+            .content(request.put("requestId",java.util.UUID.randomUUID().toString()).toString()))
+            .andExpect(status().isForbidden());
+        assertEquals(1,launches.get());
+    }
+
+    @Test void savedJenkinsConnectionIsEncryptedAndBoundToDestination(@Autowired JenkinsAccess access,
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        var user = user("operator");
+        String rev=access.current().settings().revision();
+        String input=json.writeValueAsString(new JenkinsAccess.Update(base(),"user","token",rev));
+        mvc.perform(post("/api/jenkins/settings").with(user).with(csrf()).contentType("application/json").content(input))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.settings.online").value(true))
+            .andExpect(jsonPath("$.settings.token").doesNotExist());
+        var saved=access.current().settings().revision();
+        try {
+            String encrypted=db.queryForObject("SELECT encrypted_token FROM jenkins_settings WHERE owner_id='operator'",String.class);
+            Assertions.assertNotEquals("token",encrypted);
+            access.load();
+            JenkinsJobs.verify(access.current().server());
+            Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                ()->access.validate(new JenkinsAccess.Update(base()+"/different","user","",saved)));
+            db.update("UPDATE jenkins_settings SET username='changed' WHERE owner_id='operator'");
+            access.load();
+            Assertions.assertTrue(access.current().settings().locked());
+            Assertions.assertFalse(access.current().settings().ready());
+        } finally {access.restore(saved);}
+        assertEquals(rev,access.current().settings().revision());
+    }
+
+    @Test void jenkinsQueueLocationsAreRestrictedToConfiguredContext(){
+        String root="https://ci.example/jenkins";
+        assertEquals(47,JenkinsJobs.queueId(root,root+"/queue/item/47/"));
+        assertEquals(47,JenkinsJobs.queueId(root,"/jenkins/queue/item/47/"));
+        for(String url:List.of("https://other/jenkins/queue/item/47","//other/queue/item/47",
+            "/queue/item/47","/jenkins/queue/item/47?url=wrong","/jenkins/queue/item/47/extra"))
+            assertEquals(0,JenkinsJobs.queueId(root,url));
+        for(String invalid:List.of("a/b/..","a//b","a/%2E%2E","a?tree=foo","/a"))
+            Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                ()->JenkinsJobs.job(invalid));
     }
 
     @Test void sshHostsRequireOwnershipAndSingleUseTickets(@Autowired SshHosts ssh) throws Exception {

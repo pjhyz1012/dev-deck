@@ -13,6 +13,7 @@ import {
   GitCommitHorizontal,
   GitMerge,
   Blocks,
+  Workflow,
 } from '@lucide/vue'
 import { api } from '../api'
 import { checkUrl } from '../model'
@@ -30,7 +31,7 @@ import {
   duration,
   shortDate,
 } from '../development'
-const emit = defineEmits<{ ask: [kind: 'change' | 'fault', text: string] }>()
+const emit = defineEmits<{ jenkins: [path: string]; ask: [kind: 'change' | 'fault', text: string] }>()
 const inspecting = ref<Change>()
 function review(text: string) {
   inspecting.value = undefined
@@ -187,6 +188,9 @@ onBeforeUnmount(close)
           <option v-for="item in list" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
         <i v-else />
+        <button @click="emit('jenkins', project?.jobPath || '')">
+          <Workflow />{{ project?.jobPath ? '发起构建' : '配置 Jenkins' }}
+        </button>
         <button v-if="project" @click="edit(project)"><Pencil />编辑项目</button>
         <button class="primary" @click="edit()"><Plus />新建项目</button>
       </div>

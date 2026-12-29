@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+
+export async function checkJenkins(page, btn, label) {
+  const title = (s) => page.getByText(s, { exact: true }).waitFor()
+  const click = (s) => btn(s).click()
+  const grant = async () => {
+    await click('授权构建')
+    await label('我已核对该任务，允许在工作台发起构建').check()
+    await click('确认授权')
+    await btn('撤销授权').waitFor()
+  }
+  await click('Jenkins 构建')
+  await click('连接设置')
+  await label('API Token').fill('fixture')
+  await click('测试连接')
+  await title('认证通过，可读取任务列表')
+  await click('保存连接')
+  await title('在线配置')
+  assert.equal(await btn('刷新历史').isVisible(), false)
+  await click('team')
+  await grant()
+  await page.reload()
+  await click('开发中心')
+  await click('发起构建')
+  assert.equal(await label('BRANCH').inputValue(), 'main')
+  await label('BRANCH').fill('feature/a+b &测试')
+  await label('ENV').selectOption('test')
+  await label('CHECK').selectOption('true')
+  await click('核对构建')
+  await title('feature/a+b &测试')
+  await click('确认发起构建')
+  await title('team/sample #8')
+  await click('查看日志')
+  await title('build passed')
+  await click('关闭')
+  await click('已授权 1')
+  await grantOff()
+  async function grantOff() {
+    page.once('dialog', (d) => d.accept())
+    await click('撤销授权')
+    await btn('已授权 0').waitFor()
+  }
+  await click('所有任务')
+  await click('根目录')
+  await grant()
+  await click('发起构建')
+  await title('此任务无需参数')
+  await click('核对构建')
+  await click('确认发起构建')
+  await title('已取消')
+  const url = new URL('/api/jenkins', page.url()).href
+  assert(!(await (await page.request.get(url + '/runs')).text()).includes('feature/a'))
+  await click('连接设置')
+  assert.equal(await label('API Token').inputValue(), '')
+  page.once('dialog', (d) => d.accept())
+  await click('恢复部署配置')
+  await title('部署配置')
+  await btn('已授权 0').waitFor()
+  console.log(
+    'Jenkins settings, scoped grants, parameterized and plain builds, history, queue and log passed',
+  )
+}

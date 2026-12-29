@@ -17,7 +17,8 @@ import static org.springframework.http.HttpStatus.*;
 @Component
 class Remote {
     private final ObjectMapper json;
-    final Endpoint git, jenkins, agent;
+    final Endpoint git, agent, deployedJenkins;
+    volatile Endpoint jenkins;
 
     Remote(ObjectMapper json, @Value("${deck.gitlab-url}") String gitUrl,
            @Value("${deck.gitlab-token}") String gitToken,
@@ -26,20 +27,31 @@ class Remote {
            @Value("${deck.agent-url}") String agentUrl, @Value("${deck.agent-key}") String key) {
         this.json = json;
         git = new Endpoint(gitUrl,"PRIVATE-TOKEN",gitToken);
-        jenkins = new Endpoint(jenkinsUrl,"Authorization",user.isBlank() || token.isBlank() ? "" :
-                "Basic "+Base64.getEncoder().encodeToString((user+":"+token).getBytes(UTF_8)));
+        deployedJenkins = jenkins = jenkinsEndpoint(jenkinsUrl,user,token,false);
         agent = new Endpoint(agentUrl,"X-DevAgent-Key",key);
     }
 
-    record Reply(byte[] bytes, String size, String more) {}
+    Endpoint jenkinsEndpoint(String url,String user,String token,boolean online) {
+        String basic = user.isBlank() || token.isBlank() ? "" :
+                "Basic "+Base64.getEncoder().encodeToString((user+":"+token).getBytes(UTF_8));
+        return new Endpoint(url,"Authorization",basic,12000,online);
+    }
+
+    record Reply(byte[] bytes, String size, String more, String location) {}
 
     final class Endpoint {
         private final String base,header,value;
         private final int timeout;
+        private final boolean intranet;
+        String base() { return base; }
         Endpoint(String url,String header,String value) {
             this(url,header,value,12000);
         }
         Endpoint(String url,String header,String value,int timeout) {
+            this(url,header,value,timeout,false);
+        }
+        private Endpoint(String url,String header,String value,int timeout,boolean intranet) {
+            this.intranet=intranet;
             this.timeout=timeout;
             this.base=url.strip().replaceAll("/+$","");
             this.header=header;
@@ -63,10 +75,17 @@ class Remote {
             }
         }
         Reply request(String path,Map<String,?> body) {
+            return exchange(path,body,null);
+        }
+        String submitForm(String path,String form) {
+            return exchange(path,null,form).location();
+        }
+        private Reply exchange(String path,Map<String,?> body,String form) {
+            if (intranet) ServiceAccess.requireIntranet(base);
             if (!ready()) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
             HttpURLConnection connection=null;
             try {
-                // The host and credentials come exclusively from deployment settings.
+                // Never follow a redirect with credentials or replay a streamed build request.
                 connection=(HttpURLConnection)URI.create(base+path).toURL().openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(4000);
@@ -74,25 +93,27 @@ class Remote {
                 connection.setUseCaches(false);
                 if(header!=null) connection.setRequestProperty(header,value);
                 connection.setRequestProperty("Accept-Encoding","identity");
-                if (body!=null) {
-                    var bytes=json.writeValueAsBytes(body);
+                if (body!=null || form!=null) {
+                    var bytes=form==null ? json.writeValueAsBytes(body) : form.getBytes(UTF_8);
                     connection.setRequestMethod("POST");
                     connection.setDoOutput(true);
                     connection.setFixedLengthStreamingMode(bytes.length);
-                    connection.setRequestProperty("Content-Type","application/json");
+                    connection.setRequestProperty("Content-Type",form==null ? "application/json" : "application/x-www-form-urlencoded; charset=UTF-8");
                     try(var out=connection.getOutputStream()){out.write(bytes);}
                 }
                 int status=connection.getResponseCode();
                 if(status==401 || status==403) throw new ResponseStatusException(FAILED_DEPENDENCY);
                 if(status==429) throw new ResponseStatusException(TOO_MANY_REQUESTS);
                 if(status==404) throw new ResponseStatusException(NOT_FOUND);
+                if(form!=null && status==400) throw new ResponseStatusException(BAD_REQUEST);
                 if(status<200 || status>=300) throw new ResponseStatusException(BAD_GATEWAY);
+                if (form!=null) return new Reply(new byte[0],null,null,connection.getHeaderField("Location"));
                 try (var stream=connection.getInputStream()) {
                     int limit=8*1024*1024;
                     byte[] bytes=stream.readNBytes(limit+1);
                     if(bytes.length>limit)throw new ResponseStatusException(PAYLOAD_TOO_LARGE);
                     return new Reply(bytes,connection.getHeaderField("X-Text-Size"),
-                            connection.getHeaderField("X-More-Data"));
+                            connection.getHeaderField("X-More-Data"),null);
                 }
             } catch (java.net.SocketTimeoutException ex) {
                 throw new ResponseStatusException(GATEWAY_TIMEOUT);

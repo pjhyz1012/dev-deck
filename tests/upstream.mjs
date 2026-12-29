@@ -7,6 +7,39 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(data))
   }
+  if (path==='/whoAmI/api/json') return json({authenticated:req.headers.authorization==='Basic '+Buffer.from('fixture:fixture').toString('base64')})
+  if (path==='/api/json') return json({jobs:[
+    {name:'team',_class:'com.cloudbees.hudson.plugins.folder.Folder'},
+    {name:'pack',_class:'hudson.model.FreeStyleProject',buildable:true,color:'blue'}]})
+  if (path==='/job/team/api/json') return json({jobs:[{name:'sample',_class:'org.jenkinsci.plugins.workflow.job.WorkflowJob',buildable:true}]})
+  if (path==='/job/pack/api/json')return json({fullName:'pack',_class:'hudson.model.FreeStyleProject',buildable:true,property:[]})
+  if (path==='/job/team/job/sample/api/json' && url.searchParams.get('tree')?.startsWith('fullName,'))return json({
+    _class:'org.jenkinsci.plugins.workflow.job.WorkflowJob',fullName:'team/sample',buildable:true,
+    property:[{parameterDefinitions:[
+      {name:'BRANCH',_class:'hudson.model.StringParameterDefinition',defaultParameterValue:{value:'main'}},
+      {name:'ENV',_class:'hudson.model.ChoiceParameterDefinition',choices:['dev','test']},
+      {name:'CHECK',_class:'hudson.model.BooleanParameterDefinition',defaultParameterValue:{value:false}},
+    ]}]
+  })
+  if(req.method==='POST' && ['/job/team/job/sample/buildWithParameters','/job/pack/build'].includes(path)){
+    let data=''
+    for await (const chunk of req) data+=chunk
+    const simple=path==='/job/pack/build'
+    const form=new URLSearchParams(data)
+    if(req.headers.authorization!=='Basic '+Buffer.from('fixture:fixture').toString('base64')
+       || req.headers.cookie || !req.headers['content-type'].startsWith('application/x-www-form-urlencoded')
+       || (simple ? data!=='' : form.get('BRANCH')!=='feature/a+b &测试'||form.get('ENV')!=='test'||form.get('CHECK')!=='true'))
+      return json({},400)
+    res.writeHead(201,{Location:'/queue/item/'+(simple?12:11)+'/'})
+    return res.end()
+  }
+  if(path==='/queue/item/11/api/json')return json({id:11,executable:{number:8}})
+  if(path==='/queue/item/12/api/json')return json({id:12,cancelled:true})
+  if(path==='/job/team/job/sample/8/api/json')return json({number:8,queueId:11,result:'SUCCESS',building:false})
+  if(path==='/job/team/job/sample/8/logText/progressiveText'){
+    res.writeHead(200,{'X-Text-Size':'12','X-More-Data':'false'})
+    return res.end('build passed')
+  }
   if (path === '/orders/v1/42' || path === '/orders-live/v1/42') {
     if (req.headers.cookie || req.headers['x-csrf-token']) return json({}, 400)
     if (req.method === 'GET')

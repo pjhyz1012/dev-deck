@@ -359,6 +359,10 @@ try {
       workspace: { revision: 1, data: w },
       projects: list,
       connections: { gitlab: true, jenkins: true, agent: true },
+      jenkins:{settings:{url:'https://jenkins.intra',username:'devdeck',revision:'v1',ready:true,online:true},grants:[{id:'g1',path:'orders-test',at:1}]},
+      'jenkins/jobs':[{path:'后端服务',kind:'FOLDER'},{path:'orders-test',kind:'JOB'},{path:'service-api',kind:'JOB'},{path:'gateway-dev',kind:'DISABLED'}],
+      'jenkins/runs':[{id:'r1',owner:'demo',connection:'v1',path:'orders-test',number:39,queue:127,state:'SUCCESS',at:+time}],
+      'jenkins/grants/g1':{path:'orders-test',fields:[{name:'BRANCH',type:'STRING',initial:'main',choices:[]}]},
       'ssh/hosts': [{id:'test',revision:'rev',host:'dev.intra',username:'deploy',port:22,name:'订单服务 01',group:'测试环境',fingerprint:'SHA256:'+'a'.repeat(43)}],
       'projects/p0/builds': builds,
       'projects/p0/git/commits': changes,
@@ -384,7 +388,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-150-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-160-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -402,6 +406,19 @@ try {
   await btn('查看构建 #248 日志').waitFor()
   await p.getByText('82%', { exact: true }).waitFor()
   await shot('Home')
+  await btn('Jenkins 构建').click()
+  await btn('授权构建').waitFor()
+  assert.equal(await btn('刷新历史').isVisible(),false)
+  await checkWidths('jenkins jobs')
+  await shot('Jenkins')
+  await btn('发起构建').click()
+  await p.getByLabel('BRANCH',{exact:true}).waitFor()
+  await btn('核对构建').click()
+  await checkWidths('confirm Jenkins build')
+  await btn('取消').click()
+  await btn('操作历史').click()
+  await btn('查看日志').waitFor()
+  await checkWidths('Jenkins history')
   await btn('SSH 终端').click()
   await btn('连接主机').waitFor()
   await checkWidths('ssh')

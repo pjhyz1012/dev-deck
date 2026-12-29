@@ -57,7 +57,11 @@ class Development {
 
     private String job(Projects.Project p) {
         if (p.jobPath().isBlank()) throw new ResponseStatusException(BAD_REQUEST);
-        return Arrays.stream(p.jobPath().split("/")).map(s -> "/job/"+UriUtils.encodePathSegment(s,UTF_8))
+        return jobPath(p.jobPath());
+    }
+
+    static String jobPath(String path) {
+        return Arrays.stream(path.split("/")).map(s -> "/job/"+UriUtils.encodePathSegment(s,UTF_8))
                 .collect(Collectors.joining());
     }
 
@@ -136,7 +140,10 @@ class Development {
     LogChunk log(Principal user,@PathVariable String id,@PathVariable int number,@RequestParam long start) {
         if(number<1 || start<0)throw new ResponseStatusException(BAD_REQUEST);
         String path=job(projects.get(user,id))+"/"+number+"/logText/progressiveText?start="+start;
-        var reply=remote.jenkins.request(path,null);
+        return logChunk(start,remote.jenkins.request(path,null));
+    }
+
+    static LogChunk logChunk(long start,Remote.Reply reply) {
         try {
             // Jenkins offsets count source bytes (including console annotations), not visible characters.
             long next=Long.parseLong(reply.size());

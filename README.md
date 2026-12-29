@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.5.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.6.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -48,7 +48,11 @@ docker compose -f compose.server.yaml ps
 - 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目、环境、检查记录和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
 - 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
 
-## v1.5 升级与验收
+## v1.6 升级与验收
+
+升级前备份工作台数据库、配置和原 JAR。首次启动执行 Flyway V9，创建 Jenkins 连接、任务授权和操作历史表及索引，需 CREATE、INDEX 权限。已有 Jenkins 预设继续生效。侧栏「Jenkins 构建」可在线管理连接、按任务授权并触发构建。新任务默认只读。参见 [Jenkins 任务授权与构建](docs/jenkins-builds.md)。
+
+### v1.5 升级说明
 
 升级前备份工作台数据库和配置，Flyway V8 会创建 `ssh_host` 表，需要 CREATE 权限。侧栏「SSH 终端」支持在线管理主机、分组、指纹核对、密码和私钥登录。远程访问终端需开启 HTTPS 和 WebSocket，参见 [SSH 终端配置及使用说明](docs/ssh.md)。
 
@@ -92,10 +96,10 @@ docker compose -f compose.server.yaml ps
 | 服务 | 服务端变量 | 项目中填写 | 支持操作 |
 | --- | --- | --- | --- |
 | GitLab | `GITLAB_URL`、`GITLAB_TOKEN` | 数字项目 ID | 默认分支最近 15 条提交、最近 15 条打开的 MR、原页面跳转 |
-| Jenkins | `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN` | 任务名或文件夹路径，如 `team/service` | 最近 20 条构建、状态、耗时、增量控制台日志 |
+| Jenkins | `JENKINS_URL`、`JENKINS_USER`、`JENKINS_TOKEN` | 任务名或文件夹路径，如 `team/service` | 在线配置、任务授权、普通和参数化构建、操作历史、最近 20 条构建和增量日志 |
 | DevAgent | `DEVAGENT_URL`、`DEVAGENT_KEY` | 与同一 Jenkins 任务对应的 `projectKey` 和 `jobKey` | 手动发起构建诊断、跟踪任务并展示报告 |
 
-GitLab 和 Jenkins 使用仅具有所需项目读取权限的令牌。开发中心不会触发构建或发布。后续可参考 [Jenkins 构建接入评估](docs/jenkins-builds.md)。构建列表有运行中记录时每 8 秒刷新一次，日志按 Jenkins 返回的偏移量每 2 秒增量读取，保留末尾 25 万字符。单次远端响应上限为 8 MiB，超限请在源系统查看。日志可能含敏感数据，请谨慎分享。
+GitLab 和只读 Jenkins 集成请使用仅读取所需项目的账号。需要触发构建时，单独为指定任务授予 Jenkins Job/Build 权限，并在工作台确认授权。构建列表有运行中记录时每 8 秒刷新一次，日志按 Jenkins 返回的偏移量每 2 秒增量读取，保留末尾 25 万字符。单次远端响应上限为 8 MiB，超限请在源系统查看。日志可能含敏感数据，请谨慎分享。
 
 DevAgent 适配 v0.28.0 的 `X-DevAgent-Key` 鉴权和 `/api/diagnoses` 接口。失败或不稳定的构建可在确认后发起诊断，工作台仅提交项目键、任务键和构建号。DevAgent 按自身配置访问日志和模型。已有任务的同一构建复用已关联的任务号，每 3 秒更新至结束。更换 Jenkins 路径或诊断映射会清除项目下旧的诊断关联，远端报告保留。
 
@@ -300,7 +304,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.5.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.6.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -366,7 +370,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.5.0
+docker save -o devdeck.tar devdeck:1.6.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

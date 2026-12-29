@@ -13,3 +13,5 @@ devdeck-*.json
 
 server/target/
 !.env.example
+
+/deploy/external-mysql/devdeck.jar

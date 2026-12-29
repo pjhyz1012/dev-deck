@@ -80,6 +80,17 @@ jobs:
           name: devdeck-server
           path: devdeck.jar
           if-no-files-found: error
+      - name: Check standalone deployment against existing MySQL
+        run: bash tests/external-mysql.sh
+      - name: Assemble external MySQL server bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/devdeck-external-mysql"
+          cp devdeck.jar deploy/external-mysql/{compose.yaml,README.md,env.example,bootstrap.sql} "$RUNNER_TEMP/devdeck-external-mysql/"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: devdeck-external-mysql
+          path: ${{ runner.temp }}/devdeck-external-mysql/
+          if-no-files-found: error
       - name: Show server logs on failure
         if: failure()
         run: docker compose logs --tail 100

@@ -1,0 +1,31 @@
+name: devdeck-external
+services:
+  server:
+    image: eclipse-temurin:21-jre-alpine
+    user: "10001:10001"
+    working_dir: /app
+    entrypoint: ["java", "-jar", "/app/devdeck.jar"]
+    volumes:
+      - type: bind
+        source: ./devdeck.jar
+        target: /app/devdeck.jar
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "${DEVDECK_BIND:-127.0.0.1}:${DEVDECK_PORT:-8080}:8080"
+    env_file: .env
+    environment:
+      DB_URL: ${DB_URL:?set DB_URL in .env}
+      DB_USER: ${DB_USER:?set DB_USER in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DECK_USER: ${DECK_USER:-admin}
+      DECK_PASSWORD: ${DECK_PASSWORD:?set DECK_PASSWORD in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q UP"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+      start_period: 15s
+    restart: unless-stopped

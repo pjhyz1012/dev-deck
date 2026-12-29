@@ -22,6 +22,8 @@
 - **快捷操作** 最多添加 6 个入口，移除全部后隐藏快捷栏。服务端专用入口在本地版不可用。
 - **常用工具** 支持增减和排序，前 4 项同步到侧栏。开发工具里的星标也可修改这份列表。
 
+**已有 MySQL 的内网环境** 可直接下载 GitHub Actions 中的 [devdeck-external-mysql 部署包](https://github.com/pjhyz1012/dev-deck/actions/workflows/check.yml)，按[独立部署说明](deploy/external-mysql/README.md)配置。只启动 DevDeck，使用已有实例上的专用数据库，无需提供管理员密码。下方快速启动适用于同时新建 MySQL 容器的情况。
+
 ## 服务端版快速启动
 
 需要 Docker Compose v2。在项目根目录操作。已有 `.env` 时请保留原文件，按模板补充配置。
@@ -278,6 +280,8 @@ AI_API_KEY=
 对话暂存在页面内，刷新、退出或切换项目会清空。可编辑、复制回答，手动追加到随手记，或在日志分析和排查复核后写入草稿并确认保存。AI 助手不执行命令或触发构建。原「工作概览」中的 DevAgent 诊断使用独立的服务和确认流程，两者可单独配置。
 
 ## 已有 MySQL 或内网离线部署
+
+使用 Docker 时，推荐[外部 MySQL 单容器部署](deploy/external-mysql/README.md)，包含建库授权、离线导入、验收与升级步骤。以下为直接运行 JAR 的方式。
 
 可从 GitHub Actions 下载 `devdeck-server` 产物并解压，使用 Java 21 运行其中的 `devdeck.jar`。先在 MySQL 建立专用空库和用户，授权其在该库内执行迁移与读写。通过进程环境注入 `DB_URL`、`DB_USER`、`DB_PASSWORD`、`DECK_USER`、`DECK_PASSWORD` 和所需集成变量。JAR 不会自动读取 Compose 的 `.env` 文件。
 

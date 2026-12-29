@@ -35,6 +35,22 @@ const message = ref('')
 const loading = ref(false)
 const busy = ref('')
 const form = ref<HTMLFormElement>()
+const rootBlocked = computed(
+  () => draft.value?.kind === 'mysql' && draft.value.user.trim().toLowerCase() === 'root',
+)
+const rootMessage = 'MySQL 数据源不支持 root，请使用对目标库有 SELECT 权限的独立只读账号。'
+const mysqlErrors: Record<string, string> = {
+  MYSQL_ROOT: rootMessage,
+  MYSQL_AUTH: 'MySQL 拒绝登录，请核对账号、密码和 DevDeck 服务器的来源 IP 授权。',
+  MYSQL_GRANT: '账号无权访问目标库或执行所需操作，请核对库名和只读授权。',
+  MYSQL_DATABASE: '目标数据库不存在，请核对数据库名。',
+  MYSQL_CERTIFICATE: '证书校验失败，请核对证书域名、有效期及 DevDeck 的 CA 信任配置。',
+  MYSQL_TLS: 'TLS 握手失败，请核对 MySQL 的 TLS 支持、证书和协议版本。',
+  MYSQL_DNS: '服务器无法解析主机名，请检查域名和容器 DNS。',
+  MYSQL_CONNECT: '无法建立连接，请核对 MySQL 监听地址、端口和服务器网络。',
+  MYSQL_TIMEOUT: '连接或读取超时，请检查网络、防火墙和数据库负载。',
+  MYSQL_CONNECTION: 'MySQL 连接未完成，请核对主机、端口、网络和 TLS 配置。',
+}
 const needsPassword = computed(() => {
   const a = original.value,
     b = draft.value
@@ -89,7 +105,7 @@ async function refresh() {
 }
 onMounted(refresh)
 async function submit(test = false) {
-  if (!draft.value || busy.value || !form.value?.reportValidity()) return
+  if (!draft.value || rootBlocked.value || busy.value || !form.value?.reportValidity()) return
   busy.value = test ? 'check' : 'save'
   error.value = message.value = ''
   const payload = { source: draft.value, revision: original.value?.revision }
@@ -113,7 +129,10 @@ async function submit(test = false) {
       424: '账号认证失败或未授权，请检查密码和数据库授权。',
       502: '连接失败，请检查地址、TLS 证书、账号及读取权限。',
     }
-    error.value = e instanceof ApiError ? messages[e.status] || e.message : (e as Error).message
+    error.value =
+      e instanceof ApiError
+        ? mysqlErrors[e.code] || messages[e.status] || e.message
+        : (e as Error).message
   } finally {
     busy.value = ''
   }
@@ -264,8 +283,13 @@ async function remove() {
             maxlength="128"
             autocomplete="off"
             v-model.trim="draft.user"
+            :aria-invalid="rootBlocked"
+            :aria-describedby="rootBlocked ? 'mysql-account-error' : undefined"
             :disabled="!!busy"
         /></label>
+        <small v-if="rootBlocked" id="mysql-account-error" class="red root-warning" role="alert">{{
+          rootMessage
+        }}</small>
         <label
           >连接密码<input
             type="password"
@@ -284,6 +308,9 @@ async function remove() {
           </select></label
         >
       </div>
+      <small v-if="draft.kind === 'mysql' && draft.tls === 'verify'"
+        >需启用 TLS，证书须受信任且与主机名匹配。请使用证书上的域名。</small
+      >
       <small v-if="draft.tls !== 'verify'" class="red"
         >{{
           draft.tls === 'off' ? '密码和数据将以明文传输。' : '无法验证服务端身份。'
@@ -293,10 +320,10 @@ async function remove() {
       <p role="status" v-if="message" class="row success"><Check />{{ message }}</p>
       <p role="alert" v-if="error" class="red">{{ error }}</p>
       <footer class="wrap">
-        <button type="button" :disabled="!!busy" @click="submit(true)">
+        <button type="button" :disabled="!!busy || rootBlocked" @click="submit(true)">
           <PlugZap />{{ busy === 'check' ? '测试中…' : '测试连接' }}
         </button>
-        <button class="primary" :disabled="!!busy">
+        <button class="primary" :disabled="!!busy || rootBlocked">
           {{ busy === 'save' ? '保存中…' : '保存数据源' }}
         </button>
       </footer>
@@ -320,6 +347,13 @@ async function remove() {
   </Modal>
 </template>
 <style scoped>
+.root-warning {
+  grid-column: 1/-1;
+}
+.editor input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
 .sources header,
 footer {
   justify-content: space-between;

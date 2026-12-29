@@ -130,6 +130,7 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if(path==='ops/settings/check')return route.fulfill({status:502,headers:{'X-DevDeck-Error':'MYSQL_CERTIFICATE'}})
     if(path==='ops/settings')return route.fulfill({json:[
       {id:'test',kind:'mysql',label:'订单服务 · TEST',host:'mysql.intra',port:3306,database:'orders',user:'order_reader',tls:'verify',prefix:'',revision:'env',configured:true},
       {id:'cache',kind:'redis',label:'缓存 · TEST',host:'cache.intra',port:6379,database:'0',user:'cache_reader',tls:'verify',prefix:'orders:',revision:'new',configured:false}
@@ -378,7 +379,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-130-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-131-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -404,6 +405,14 @@ try {
   await btn('编辑 订单服务 · TEST').click()
   const connectionPassword=p.getByLabel('连接密码',{exact:true})
   assert.equal(await connectionPassword.inputValue(),'')
+  const readAccount=p.getByLabel('只读账号',{exact:true})
+  await readAccount.fill('RoOt')
+  await p.getByText(/不支持 root/).waitFor()
+  assert.ok(await btn('测试连接').isDisabled())
+  assert.ok(await btn('保存数据源').isDisabled())
+  await readAccount.fill('order_reader')
+  await btn('测试连接').click()
+  await p.getByText(/证书校验失败/).waitFor()
   await p.getByLabel('主机',{exact:true}).fill('mysql2.intra')
   assert.equal(await connectionPassword.evaluate(el=>el.required),true)
   await shot('SourceEditor')
@@ -826,6 +835,14 @@ try {
   assert.doesNotMatch(JSON.stringify(release), /Order.java|81fe260/)
   await btn('应用导航').click()
   await shot('Apps')
+  await btn('添加应用').click()
+  await btn('分组').click()
+  await p.getByRole('combobox',{name:'搜索分组'}).waitFor()
+  await shot('AppGroupEditor')
+  await p.getByRole('combobox',{name:'搜索分组'}).fill('外部服务')
+  await btn('新建分组「外部服务」').click()
+  assert.equal(await btn('分组').innerText(),'外部服务')
+  await btn('取消').click()
   const groups=p.getByLabel('应用分组',{exact:true})
   if(await p.evaluate(()=>CSS.supports('appearance','base-select'))){
     await groups.click()

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { brands, checkUrl, environments, type Shortcut } from '../model'
 import Modal from './Modal.vue'
+import GroupSelect from './GroupSelect.vue'
 const props = defineProps<{ app: Shortcut; existing: boolean; groups: string[] }>()
 const emit = defineEmits<{ close: []; save: [app: Shortcut]; remove: [] }>()
 const draft = ref({ ...props.app, urls: { ...props.app.urls } })
@@ -42,13 +43,7 @@ function submit() {
             v-model="draft.name"
             placeholder="如 API 网关"
         /></label>
-        <label
-          >分组<input required maxlength="24" list="groups" v-model="draft.group" /><datalist
-            id="groups"
-          >
-            <option v-for="group in groups" :key="group">{{ group }}</option>
-          </datalist></label
-        >
+        <GroupSelect v-model="draft.group" :groups="groups" />
       </div>
       <div class="fields">
         <label
@@ -77,3 +72,11 @@ function submit() {
     </form>
   </Modal>
 </template>
+
+<style scoped>
+@media (max-width: 480px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

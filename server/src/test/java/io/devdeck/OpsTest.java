@@ -6,6 +6,24 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpsTest {
+    @Test void connectionFailuresAreCategorizedWithoutDriverMessages() {
+        for(var entry:java.util.Map.of(
+            new java.sql.SQLException("private","28000",1045),"MYSQL_AUTH",
+            new java.sql.SQLException("private","42000",1044),"MYSQL_GRANT",
+            new java.sql.SQLException("private","42000",1049),"MYSQL_DATABASE",
+            new java.sql.SQLException(new java.net.ConnectException()),"MYSQL_CONNECT",
+            new java.sql.SQLException(new java.net.UnknownHostException()),"MYSQL_DNS",
+            new java.sql.SQLException(new java.net.SocketTimeoutException()),"MYSQL_TIMEOUT",
+            new java.sql.SQLException(new javax.net.ssl.SSLHandshakeException("private")),"MYSQL_TLS",
+            new java.sql.SQLException(new javax.net.ssl.SSLHandshakeException("private")
+                .initCause(new java.security.cert.CertificateException())),"MYSQL_CERTIFICATE"
+        ).entrySet()) {
+            var failure=assertInstanceOf(OpsMysql.Failure.class,OpsMysql.failure(entry.getKey()));
+            assertEquals(entry.getValue(),failure.code);
+            assertFalse(failure.getMessage().contains("private"));
+        }
+    }
+
     @Test void acceptsSingleReadQueries() {
         String query="SELECT o.id, COUNT(*) AS total FROM orders o WHERE state IN ('new','ok') GROUP BY o.id";
         assertEquals(query,ReadQuery.check("  "+query+"; "));

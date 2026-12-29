@@ -22,6 +22,9 @@ class OpsSources {
             return kind.equals(other.kind()) && host.equals(other.host()) && port==other.port()
                     && user.equals(other.user()) && mode().equals(other.mode());
         }
+        boolean mysqlRoot() {
+            return "mysql".equals(kind) && user!=null && user.strip().equalsIgnoreCase("root");
+        }
         boolean valid() {
             if(kind==null || id==null || !id.matches("[a-zA-Z0-9_-]{1,40}") ||
                     label==null || label.isBlank() || label.length()>60 ||
@@ -30,7 +33,7 @@ class OpsSources {
                     password==null || password.isEmpty() || database==null) return false;
             return switch (kind) {
                 case "mysql" -> database.matches("[a-zA-Z0-9_-]{1,64}") &&
-                    Set.of("verify","required").contains(mode()) && !user.equalsIgnoreCase("root");
+                    Set.of("verify","required").contains(mode()) && !mysqlRoot();
                 case "redis" -> database.matches("[0-9]{1,4}") && Set.of("verify","off").contains(mode())
                     && !scope().isBlank() && scope().length()<=128;
                 default -> false;
@@ -95,6 +98,7 @@ class OpsSources {
         Source s=input.source();
         if(s==null || s.user()==null || s.user().length()>128 || s.scope().length()>128 ||
                 (s.password()!=null && s.password().length()>1024)) throw new ResponseStatusException(BAD_REQUEST);
+        if(s.mysqlRoot()) throw new OpsMysql.Failure(BAD_REQUEST,"MYSQL_ROOT");
         boolean create=s.id()==null || s.id().isEmpty();
         if(create) {
             if(input.revision()!=null) throw new ResponseStatusException(CONFLICT);

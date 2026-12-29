@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.3.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.3.1 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -237,6 +237,7 @@ OPS_SOURCES='[{"id":"orders","kind":"mysql","label":"订单测试库","host":"my
 ```
 
 - 最多 24 个数据源，`id` 唯一，`database` 填字符串。默认 `tls` 为 `verify`，请让 Java 信任内网 CA 并使用与证书匹配的主机名。隔离测试中 MySQL 可设 `required`（加密但不验证身份），Redis 可设 `off`（明文）。配置错误会阻止服务启动。
+- MySQL 测试和保存均不接受 root 账号。两种传输模式都要求 MySQL 支持 TLS，验证证书模式还需匹配的主机名和受信任的 CA。测试失败时请依据页面提示，分别核对账号授权、数据库名称、网络或证书。
 - MySQL 仅向独立账号授予目标表或视图的 SELECT，禁止写入、FILE 和 EXECUTE 权限。应用使用只读事务，限制单条 SELECT 和常用函数，拒绝注释、多语句和锁定读取。应用侧检查不能替代数据库权限。普通查询外层限制行数，重名列请用 AS 指定唯一别名。MySQL 会话设置查询执行时间上限 5 秒。
 - 每次最多返回 200 行、100 列，每格最多保留 4096 个字符，结果内容合计约 51 万字符。CSV 和 JSON 只导出页面收到的结果，留意截断提示。查询结果不写入工作台备份。执行计划使用普通 EXPLAIN，提示全表扫描、临时表与文件排序。结构对比读取 MySQL 8.0.13+ 的字段和索引元数据，可跨数据源对比，不生成或执行 DDL。
 - Redis 必须设置非空 `prefix`，在服务端配置对应键范围的 ACL，例如 `~orders:*`。只查询完整键名，不提供批量扫描。按需授权 TYPE、TTL、STRLEN、GETRANGE、HLEN、HSTRLEN、HGET、LLEN、LINDEX、SCARD、SISMEMBER、ZCARD、ZSCORE。非零数据库还需 SELECT。字符串最多预览前 16 KiB，其他类型可指定单个字段、下标或成员，请避免查询超大列表元素。
@@ -297,11 +298,11 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.3.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.3.1 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
-1. 在首页点击 GitLab、Jenkins 等预置入口，填写实际地址。也可以点击「添加应用」创建自己的入口。
+1. 在首页点击 GitLab、Jenkins 等预置入口，填写实际地址。也可以点击「添加应用」创建自己的入口。点击「分组」可搜索、选择或新建分组，使用方向键切换、回车确认。分组随应用保存，不单独创建空分组。
 2. 每个应用至少填写一个地址，可设置默认、DEV、TEST、UAT 和 PROD。单地址直接打开，多地址先选择环境。生产入口会单独标色。
 3. 在「应用导航」编辑、分组、收藏或拖动排序。在「开发工具」点击星标调整首页工具，前四项同步到侧栏。
 4. 用「自定义布局」调整模块顺序与可见性。「个人设置」提供显示名称、浅色、深色、跟随系统和 JSON 备份恢复。
@@ -363,7 +364,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.3.0
+docker save -o devdeck.tar devdeck:1.3.1
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

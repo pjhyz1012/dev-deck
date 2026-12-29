@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code = '',
   ) {
     super(message)
   }
@@ -44,7 +45,11 @@ export async function api<T = void>(
     throw new Error('连接失败，请检查网络和工作台服务')
   })
   if (!response.ok)
-    throw new ApiError(response.status, errors[response.status] || '服务异常，请稍后重试')
+    throw new ApiError(
+      response.status,
+      errors[response.status] || '服务异常，请稍后重试',
+      response.headers.get('X-DevDeck-Error') || '',
+    )
   return response.status === 204 ? (undefined as T) : response.json()
 }
 export async function refreshSession() {

@@ -416,7 +416,7 @@ function edit(app?: Shortcut) {
   editing.value = app || {
     id: uid(),
     name: '',
-    group: group.value || '自定义',
+    group: group.value,
     icon: '',
     pinned: true,
     urls: {},

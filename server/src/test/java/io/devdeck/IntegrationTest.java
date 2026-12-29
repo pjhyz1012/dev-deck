@@ -393,6 +393,21 @@ class IntegrationTest {
         } finally { db.update("DELETE FROM ops_source WHERE source_id=?",id); }
     }
 
+    @Test void rootIsRejectedBeforeMysqlConnectionAndSave() throws Exception {
+        String payload="""
+            {"source":{"kind":"mysql","label":"Test","host":"db.invalid","port":3306,
+            "database":"test","user":" RoOt ","password":"unused","tls":"verify"}}
+            """;
+        for(String mode:List.of("verify","required")){
+            var body=payload.replace("verify",mode);
+            mvc.perform(post("/api/ops/settings/check").with(user("operator")).with(csrf())
+                    .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("X-DevDeck-Error","MYSQL_ROOT"));
+            mvc.perform(post("/api/ops/settings").with(user("operator")).with(csrf())
+                    .contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        }
+    }
+
     @Test void operationsRequireSessionAndCsrf() throws Exception {
         var actor=user("ops-owner");
         String path="/api/ops/mysql/query";

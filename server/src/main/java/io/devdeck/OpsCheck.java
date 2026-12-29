@@ -1,6 +1,7 @@
 package io.devdeck;
 
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.ResponseEntity;
 import static org.springframework.http.HttpStatus.NO_CONTENT;
 
 @RestController
@@ -13,6 +14,11 @@ class OpsCheck {
         this.sources=sources;
         this.mysql=mysql;
         this.redis=redis;
+    }
+
+    @ExceptionHandler(OpsMysql.Failure.class)
+    ResponseEntity<Void> failure(OpsMysql.Failure failure) {
+        return ResponseEntity.status(failure.getStatusCode()).header("X-DevDeck-Error",failure.code).build();
     }
 
     @PostMapping("/api/ops/settings/check")

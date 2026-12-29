@@ -1,6 +1,13 @@
 package io.devdeck;
 
 import java.sql.*;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.security.cert.CertificateException;
+import javax.net.ssl.SSLException;
+import org.springframework.http.HttpStatus;
 import java.util.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -47,13 +54,39 @@ class OpsMysql {
             try{return reader.read(connection);}
             finally {connection.rollback();}
         }catch(SQLException e) {
-            int code=e.getErrorCode();
-            if(e instanceof SQLTimeoutException || code==3024) throw new ResponseStatusException(GATEWAY_TIMEOUT);
-            if(code==1045 || code==1142 || code==1044) throw new ResponseStatusException(FAILED_DEPENDENCY);
-            if(code==1146 || code==1054 || code==1064 || code==1060 || code==1052)
-                throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
-            throw new ResponseStatusException(BAD_GATEWAY);
+            throw failure(e);
         }finally{sources.release();}
+    }
+
+    // Never expose driver messages, addresses or account details to the browser.
+    static final class Failure extends ResponseStatusException {
+        final String code;
+        Failure(HttpStatus status,String code) {
+            super(status);
+            this.code=code;
+        }
+    }
+
+    static ResponseStatusException failure(SQLException error) {
+        switch(error.getErrorCode()) {
+            case 1045,1130: return new Failure(FAILED_DEPENDENCY,"MYSQL_AUTH");
+            case 1044,1142: return new Failure(FAILED_DEPENDENCY,"MYSQL_GRANT");
+            case 1049: return new Failure(FAILED_DEPENDENCY,"MYSQL_DATABASE");
+            case 3024: return new Failure(GATEWAY_TIMEOUT,"MYSQL_TIMEOUT");
+            case 1146,1054,1064,1060,1052: return new ResponseStatusException(UNPROCESSABLE_ENTITY);
+        }
+        boolean tls=false;
+        Throwable cause=error;
+        for(int depth=0;cause!=null && depth<20;depth++,cause=cause.getCause()) {
+            if(cause instanceof CertificateException) return new Failure(BAD_GATEWAY,"MYSQL_CERTIFICATE");
+            if(cause instanceof SSLException) tls=true;
+            if(cause instanceof UnknownHostException) return new Failure(BAD_GATEWAY,"MYSQL_DNS");
+            if(cause instanceof ConnectException || cause instanceof NoRouteToHostException)
+                return new Failure(BAD_GATEWAY,"MYSQL_CONNECT");
+            if(cause instanceof SocketTimeoutException || cause instanceof SQLTimeoutException)
+                return new Failure(GATEWAY_TIMEOUT,"MYSQL_TIMEOUT");
+        }
+        return new Failure(BAD_GATEWAY,tls?"MYSQL_TLS":"MYSQL_CONNECTION");
     }
 
     @PostMapping("/query")

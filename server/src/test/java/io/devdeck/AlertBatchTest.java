@@ -69,7 +69,7 @@ class AlertBatchTest {
         for (String health:List.of("UP","DOWN","DOWN","UP","UP")) {
             var batch=new AlertBatch(cursors,1);
             batch.service(project,"service",new Environments.Entry("id","svc","TEST","","HEALTH",
-                    "","","","","",1,1,health,"",1,"",""));
+                    "","","","","",1,1,health,"",1,"","",false,ServiceAccess.Mode.INHERIT));
             batch.fresh.forEach(item->titles.add(item.title()));
             cursors=batch.cursors;
         }

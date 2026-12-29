@@ -1,26 +1,103 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Trash2 } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { Activity, Trash2 } from '@lucide/vue'
 import { api, ApiError } from '../api'
 import { checkUrl } from '../model'
-import { stages, type Entry } from '../environments'
+import { stages, apiLabels, apiLevel, baseAddress, healthLabels, type Entry } from '../environments'
 import Modal from './Modal.vue'
-const props = defineProps<{ entry: Entry; names: string[]; bases: string[]; path: string }>()
+const props = defineProps<{
+  entry: Entry
+  names: string[]
+  bases: string[]
+  apiBases: string[]
+  writeBases: string[]
+  path: string
+}>()
 const emit = defineEmits<{ close: []; saved: [] }>()
-const form = ref({ ...props.entry })
+const form = ref({ ...props.entry, apiAccess: props.entry.apiAccess ?? 'INHERIT' })
+const address = computed(() => baseAddress(form.value.base))
+const preset = computed(() => props.bases.includes(address.value))
+const suggestions = computed(() => [...new Set([...props.bases, ...props.apiBases])])
+const inherited = computed(() => apiLevel(address.value, 'INHERIT', props.apiBases, props.writeBases))
+const writeConsent = ref(props.entry.apiAccess === 'WRITE')
+const checking = ref(false)
+const result = ref<{
+  health: keyof typeof healthLabels
+  detail: string
+  elapsed: number
+  version: string
+  commit: string
+}>()
+watch(
+  () => [form.value.base, form.value.stage],
+  ([base, stage], [oldBase, oldStage]) => {
+    if (baseAddress(base) !== baseAddress(oldBase) || stage !== oldStage) {
+      form.value.apiAccess = 'NONE'
+      writeConsent.value = false
+    }
+  },
+)
+watch(
+  () => form.value.apiAccess,
+  () => {
+    writeConsent.value = false
+  },
+)
+watch(
+  () => [form.value.base, form.value.type, form.value.stage],
+  () => {
+    result.value = undefined
+    error.value = ''
+  },
+)
 const error = ref('')
 const deleting = ref(false)
 const busy = ref(false)
 function close() {
-  if (busy.value) return
+  if (busy.value || checking.value) return
   if (deleting.value) deleting.value = false
   else emit('close')
 }
-function changeMode() {
-  if (form.value.type !== 'MANUAL' && !props.bases.includes(form.value.base)) form.value.base = ''
+function validateBase() {
+  const base = address.value
+  if (!checkUrl(base) || /[?#]/.test(base))
+    throw Error('请填写 HTTP(S) 基础地址，不含账号、查询参数或片段。')
+  if (/\/(actuator\/(health|info)|health)$/i.test(base) && form.value.type !== 'MANUAL')
+    throw Error('请填写服务基础地址，检查时会自动追加健康检查路径。')
+}
+function failure(e: unknown) {
+  if (e instanceof ApiError) {
+    if (e.status === 422)
+      return '请确认服务域名能从工作台解析到内网地址。不能直接使用本机或链路本地地址。'
+    if (e.status === 409) return '该服务在此环境已存在，或记录已被修改，请刷新核对。'
+    if (e.status === 400)
+      return '请核对名称、提交号和基础地址。路径请使用字母、数字、点、短横线、下划线或波浪线。'
+  }
+  return (e as Error).message
+}
+async function preview() {
+  if (busy.value || checking.value || form.value.type === 'MANUAL') return
+  error.value = ''
+  result.value = undefined
+  try {
+    validateBase()
+    const { type, stage } = form.value
+    if (stage === 'PROD' && !confirm('确认向生产环境发送健康检查请求？\n' + address.value)) return
+    checking.value = true
+    result.value = await api(props.path + '/preview', 'POST', {
+      base: address.value,
+      type,
+      stage,
+      confirmed: stage === 'PROD',
+    })
+  } catch (e) {
+    error.value = failure(e)
+  } finally {
+    checking.value = false
+  }
 }
 async function save() {
-  if (busy.value) return
+  if (busy.value || checking.value) return
   const e = form.value
   error.value = ''
   busy.value = true
@@ -30,18 +107,19 @@ async function save() {
       if (!e.name) throw Error('填写服务名称')
       if ([e.docs, e.config, e.logs, e.base].some((v) => v && !checkUrl(v)))
         throw Error('请使用 HTTP(S) 地址，不要在地址中填写用户名或密码')
-      if (e.type !== 'MANUAL' && !props.bases.includes(e.base)) throw Error('请选择允许检查的服务地址')
+      if (e.type !== 'MANUAL' || e.apiAccess === 'READ' || e.apiAccess === 'WRITE') validateBase()
+      if (e.apiAccess === 'WRITE' && !writeConsent.value) throw Error('请先确认允许此环境执行写入请求。')
       if (e.commit && !/^[a-f0-9]{7,64}$/i.test(e.commit)) throw Error('请填写 7 至 64 位十六进制提交号')
-      await api(props.path, 'POST', e)
+      const linked = e.type !== 'MANUAL' || e.apiAccess === 'READ' || e.apiAccess === 'WRITE'
+      await api(props.path + (e.apiAccess === 'WRITE' ? '?confirmWrite=true' : ''), 'POST', {
+        ...e,
+        base: linked ? address.value : e.base,
+        onlineCheck: e.type !== 'MANUAL' && !preset.value,
+      })
     }
     emit('saved')
   } catch (err) {
-    error.value =
-      err instanceof ApiError && err.status === 409
-        ? '该服务在此环境已存在，或记录已被修改，请刷新核对。'
-        : err instanceof ApiError && err.status === 400
-          ? '请核对服务名称、地址和提交号。'
-          : (err as Error).message
+    error.value = failure(err)
   } finally {
     busy.value = false
   }
@@ -67,35 +145,78 @@ async function save() {
             <option v-for="name in names" :key="name" :value="name" />
           </datalist>
           <label
-            >部署环境<select v-model="form.stage">
+            >部署环境<select v-model="form.stage" :disabled="checking || busy">
               <option v-for="stage in stages" :key="stage">{{ stage }}</option>
             </select></label
           >
         </div>
         <label
-          >检查方式<select v-model="form.type" @change="changeMode">
-            <option value="MANUAL">手动登记 · 不发起请求</option>
-            <option value="ACTUATOR" :disabled="!bases.length">
-              Spring Boot · /actuator/health 和 /actuator/info
-            </option>
-            <option value="HEALTH" :disabled="!bases.length">通用 · /health</option>
-          </select></label
-        >
-        <label
           >服务地址
           <input
-            v-if="form.type === 'MANUAL'"
             type="url"
-            maxlength="1024"
+            aria-label="服务地址"
+            :required="form.type !== 'MANUAL' || ['READ', 'WRITE'].includes(form.apiAccess)"
+            :disabled="checking || busy"
             v-model.trim="form.base"
-            placeholder="可选，仅作快捷链接"
+            maxlength="1024"
+            list="known-service-bases"
+            placeholder="如 https://orders.intra:8443/order"
           />
-          <select v-else required v-model="form.base">
-            <option disabled value="">选择服务端允许的地址</option>
-            <option v-for="url in bases" :key="url">{{ url }}</option>
-          </select>
         </label>
-        <small v-if="!bases.length">在服务端设置 SERVICE_BASES 后可启用健康检查。</small>
+        <datalist id="known-service-bases">
+          <option v-for="url in suggestions" :key="url" :value="url" />
+        </datalist>
+        <div class="access">
+          <div class="fields">
+            <label
+              >检查方式<select aria-label="检查方式" v-model="form.type" :disabled="checking || busy">
+                <option value="MANUAL">手动登记</option>
+                <option value="ACTUATOR">Spring Boot</option>
+                <option value="HEALTH">通用健康检查</option>
+              </select></label
+            >
+            <label
+              >API 调试<select
+                aria-label="API 调试权限"
+                v-model="form.apiAccess"
+                :disabled="checking || busy || !address"
+              >
+                <option value="NONE">关闭</option>
+                <option value="READ">只读 GET</option>
+                <option value="WRITE">允许读写</option>
+                <option v-if="inherited !== 'NONE' || form.apiAccess === 'INHERIT'" value="INHERIT">
+                  跟随部署 · {{ apiLabels[inherited] }}
+                </option>
+              </select></label
+            >
+          </div>
+          <small v-if="form.type === 'MANUAL'">仅登记版本，不主动发起健康检查。</small>
+          <template v-else>
+            <small
+              >填写内网基础地址，自动追加
+              {{
+                form.type === 'ACTUATOR' ? '/actuator/health 和 /actuator/info' : '/health'
+              }}。保存后仅为此环境启用检查。</small
+            >
+            <div class="row wrap">
+              <button type="button" @click="preview" :disabled="checking || busy || !address">
+                <Activity />{{ checking ? '测试中…' : '测试连接' }}
+              </button>
+              <span role="status" v-if="result" :class="{ red: result.health !== 'UP' }">
+                {{ healthLabels[result.health] }} · {{ result.elapsed }} ms
+                {{ result.version ? ' · ' + result.version : '' }}
+              </span>
+            </div>
+            <small v-if="result">{{ result.detail }} · 仅预览，未写入记录</small>
+          </template>
+          <label class="check" v-if="form.apiAccess === 'WRITE'">
+            <input type="checkbox" required aria-label="确认允许写入" v-model="writeConsent" />
+            确认允许 {{ form.stage }} 环境写入，发送时仍需确认
+          </label>
+          <small v-if="form.apiAccess === 'READ' || form.apiAccess === 'WRITE'"
+            >权限覆盖此地址下的接口。更换服务地址或部署环境后需重新授权。</small
+          >
+        </div>
         <div class="fields">
           <label
             >版本号<input v-model.trim="form.version" placeholder="如 1.2.0" maxlength="100"
@@ -121,13 +242,13 @@ async function save() {
           type="button"
           class="plain red"
           v-if="form.id && !deleting"
-          :disabled="busy"
+          :disabled="busy || checking"
           @click="deleting = true"
         >
           <Trash2 />删除配置</button
         ><i />
-        <button type="button" :disabled="busy" @click="close">取消</button>
-        <button :class="deleting ? 'danger' : 'primary'" :disabled="busy">
+        <button type="button" :disabled="busy || checking" @click="close">取消</button>
+        <button :class="deleting ? 'danger' : 'primary'" :disabled="busy || checking">
           {{ deleting ? '确认删除' : '保存环境' }}
         </button>
       </footer>
@@ -135,6 +256,37 @@ async function save() {
   </Modal>
 </template>
 <style scoped>
+.access {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.access select {
+  background: var(--paper);
+}
+.access small,
+.access span {
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.access span {
+  font-size: 13px;
+  color: var(--blue);
+}
+.access span.red {
+  color: var(--red);
+}
+@media (max-width: 460px) {
+  .access .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 label,
 select,
 input {

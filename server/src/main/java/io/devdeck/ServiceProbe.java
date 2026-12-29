@@ -2,7 +2,6 @@ package io.devdeck;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -16,12 +15,12 @@ import static org.springframework.http.HttpStatus.*;
 @Component
 class ServiceProbe {
     private final ObjectMapper json;
-    final List<String> bases;
+    private final ServiceAccess access;
     private final Semaphore slots = new Semaphore(8);
 
-    ServiceProbe(ObjectMapper json, @Value("${deck.service-bases}") String configured) {
+    ServiceProbe(ObjectMapper json, ServiceAccess access) {
         this.json = json;
-        bases = parseBases(configured,"SERVICE_BASES");
+        this.access=access;
     }
 
     static List<String> parseBases(String configured, String setting) {
@@ -86,12 +85,14 @@ class ServiceProbe {
         return (System.nanoTime() - start) / 1_000_000;
     }
 
-    Result check(String base, String type) {
-        if (!bases.contains(base) || !Set.of("ACTUATOR", "HEALTH").contains(type))
+    Result check(String base,String type,boolean online) {
+        boolean preset=access.health.contains(base);
+        if ((!preset && !online) || type==null || !Set.of("ACTUATOR", "HEALTH").contains(type))
             throw new ResponseStatusException(FORBIDDEN);
         if (!slots.tryAcquire()) throw new ResponseStatusException(TOO_MANY_REQUESTS);
         long start = System.nanoTime();
         try {
+            if(!preset) ServiceAccess.requireIntranet(base);
             boolean spring = type.equals("ACTUATOR");
             Response health = read(base + (spring ? "/actuator/health" : "/health"));
             long duration = elapsed(start);
@@ -107,6 +108,7 @@ class ServiceProbe {
             JsonNode data = health.data();
             if (spring) {
                 try {
+                    if(!preset) ServiceAccess.requireIntranet(base);
                     var info = read(base + "/actuator/info");
                     if (info.data() != null && info.data().isObject()) data = info.data();
                     else detail += " · 无法读取版本信息";

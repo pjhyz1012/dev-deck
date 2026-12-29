@@ -20,6 +20,8 @@ import type { Development } from '../development'
 import { checkUrl } from '../model'
 import {
   abnormal,
+  apiLevel,
+  apiLabels,
   blank,
   compare,
   commit,
@@ -37,6 +39,8 @@ defineEmits<{ projects: [] }>()
 const path = 'projects/' + props.dev.selected + '/environments'
 const entries = ref<Entry[]>([])
 const bases = ref<string[]>([])
+const apiBases = ref<string[]>([])
+const writeBases = ref<string[]>([])
 const editor = ref<Entry>()
 const selected = ref('')
 const detail = computed(() => entries.value.find((e) => e.id === selected.value))
@@ -68,7 +72,7 @@ const stats = computed(() => [
   { title: '需关注', count: abnormalCount.value, icon: TriangleAlert, color: '#e17b30' },
 ])
 function canCheck(e: Entry) {
-  return e.type !== 'MANUAL' && bases.value.includes(e.base)
+  return e.type !== 'MANUAL' && (e.onlineCheck || bases.value.includes(e.base))
 }
 const targets = computed(() => entries.value.filter(canCheck))
 function status(e: Entry) {
@@ -126,9 +130,16 @@ async function load() {
   loading.value = true
   error.value = notice.value = ''
   try {
-    const data = await api<{ entries: Entry[]; bases: string[] }>(path)
+    const data = await api<{
+      entries: Entry[]
+      bases: string[]
+      apiBases: string[]
+      writeBases: string[]
+    }>(path)
     entries.value = data.entries
     bases.value = data.bases
+    apiBases.value = data.apiBases || []
+    writeBases.value = data.writeBases || []
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -237,7 +248,7 @@ onBeforeUnmount(() => {
       <h2>添加第一个服务</h2>
       <p>按服务名称关联开发、测试、验收和生产环境，查看健康状态与版本差异。</p>
       <button @click="editor = blank()"><Plus />登记服务环境</button>
-      <small v-if="!bases.length">可先手动登记版本。在服务端配置 SERVICE_BASES 后启用健康检查。</small>
+      <small v-if="!bases.length">可直接填写内网地址，测试健康检查并配置该环境的 API 权限。</small>
     </article>
     <article v-if="entries.length" class="panel inventory">
       <header class="wrap">
@@ -340,7 +351,7 @@ onBeforeUnmount(() => {
         }}点击环境查看详情。状态为最近一次检查结果。{{
           targets.length
             ? '自动检查只在本页可见时运行。'
-            : '仅检查 SERVICE_BASES 中已授权且启用检查的服务。'
+            : '编辑服务环境，选择 Spring Boot 或通用检查并保存即可启用。'
         }}</small
       >
     </article>
@@ -349,6 +360,8 @@ onBeforeUnmount(() => {
       :entry="editor"
       :names="rows.map((r) => r.name)"
       :bases="bases"
+      :api-bases="apiBases"
+      :write-bases="writeBases"
       :path="path"
       @close="editor = undefined"
       @saved="load"
@@ -370,6 +383,11 @@ onBeforeUnmount(() => {
               ? '/health'
               : '手动登记'
         }}</span>
+        <small>API 调试</small
+        ><span
+          >{{ apiLabels[apiLevel(detail.base, detail.apiAccess, apiBases, writeBases)]
+          }}{{ detail.apiAccess === 'INHERIT' ? ' · 跟随部署' : '' }}</span
+        >
         <small>部署版本</small
         ><span
           >{{ version(detail) || '未知' }}

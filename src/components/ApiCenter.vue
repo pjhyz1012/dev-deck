@@ -231,7 +231,7 @@ function prepare(compare: boolean) {
   try {
     const target = selected.value
     if (d.value.method !== 'GET' && !target.writable)
-      throw Error('当前环境仅允许 GET，请检查 API_WRITE_BASES')
+      throw Error('当前环境仅允许 GET。如需写入，请在环境管理中编辑该环境的 API 调试权限。')
     const items = [target]
     if (compare) {
       const other = peers.value.find((t) => t.id === peer.value)
@@ -252,7 +252,8 @@ function prepare(compare: boolean) {
 const errors: Record<number, string> = {
   400: '请检查路径、请求头或请求体格式',
   403: '操作未授权或会话已失效',
-  404: '服务不在 API_BASES 中或已移除，请刷新',
+  422: '请核对工作台服务器上的内网地址解析和该环境的 API 调试授权',
+  404: '环境已移除或调试权限已关闭，请刷新',
   409: '服务配置已变更，请刷新后重试',
   413: '请求体超过 256 KiB 或响应超过 1 MiB',
   502: '目标连接失败，请检查地址或服务状态',
@@ -347,7 +348,7 @@ function beautify() {
     <article v-else-if="!selected" class="panel onboard">
       <span class="tile"><Server /></span>
       <h2>连接调试环境</h2>
-      <p>在环境管理中登记服务，并将允许调试的基础地址加入服务端 API_BASES。</p>
+      <p>在环境管理中添加或编辑服务环境，将 API 调试设为只读或允许读写。</p>
       <button @click="$emit('environments')">打开环境管理<ArrowRight /></button>
     </article>
     <div v-else class="layout">

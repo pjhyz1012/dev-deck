@@ -98,7 +98,7 @@ async function check() {
       </div>
     </template>
     <p v-else-if="!busy">
-      请在环境管理登记服务，并将其地址加入 API_BASES。<button class="plain" @click="$emit('setup')">
+      请在环境管理中登记服务并启用 API 调试。<button class="plain" @click="$emit('setup')">
         前往环境管理
       </button>
     </p>

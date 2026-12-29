@@ -1,0 +1,2 @@
+ALTER TABLE service_environment ADD COLUMN online_check BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE service_environment ADD COLUMN api_access VARCHAR(12) NOT NULL DEFAULT 'INHERIT';

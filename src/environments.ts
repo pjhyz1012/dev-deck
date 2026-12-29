@@ -8,7 +8,19 @@ export const healthLabels = {
   UNKNOWN: '状态未知',
   UNCHECKED: '未检查',
 }
+export const apiLabels = { NONE: '关闭', READ: '只读 GET', WRITE: '允许读写' }
+export type AccessMode = keyof typeof apiLabels | 'INHERIT'
+export function apiLevel(base: string, mode: AccessMode | undefined, reads: string[], writes: string[]) {
+  if (mode && mode !== 'INHERIT') return mode
+  if (!reads.includes(base)) return 'NONE'
+  return writes.includes(base) ? 'WRITE' : 'READ'
+}
+export function baseAddress(value: string) {
+  return value.trim().replace(/\/+$/, '')
+}
 export type Entry = {
+  apiAccess?: AccessMode
+  onlineCheck?: boolean
   id: string
   name: string
   stage: Stage
@@ -33,6 +45,8 @@ export function blank(name = '', stage: Stage = 'DEV'): Entry {
     name,
     stage,
     type: 'MANUAL',
+    apiAccess: 'NONE',
+    onlineCheck: false,
     base: '',
     version: '',
     commit: '',

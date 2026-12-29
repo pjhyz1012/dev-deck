@@ -325,6 +325,10 @@ try {
         },
       })
     }
+    if (path === 'projects/p0/environments/preview') {
+      assert.equal(req.postDataJSON().base, 'https://orders.intra/service')
+      return route.fulfill({json:{health:'UP',detail:'HTTP 200 · UP',elapsed:32,version:'2.1.0',commit:'ab123cd'}})
+    }
     if (path === 'projects/p0/environments')
       return route.fulfill({ json: { entries: envs, bases: envs.map((e) => e.base) } })
     if (path.startsWith('projects/p0/environments/') && req.method() === 'POST') {
@@ -379,7 +383,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-131-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-140-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -577,6 +581,21 @@ try {
   await btn('环境管理').click()
   await btn('订单服务 TEST').waitFor()
   await shot('Environments')
+  await btn('添加服务').click()
+  const envField = name => p.getByLabel(name,{exact:true})
+  await envField('服务名称').fill('订单服务')
+  await envField('服务地址').fill('https://orders.intra/service/')
+  await envField('检查方式').selectOption('ACTUATOR')
+  await envField('API 调试权限').selectOption('WRITE')
+  await envField('确认允许写入').check()
+  await btn('测试连接').click()
+  await p.getByText(/仅预览，未写入记录/).waitFor()
+  await checkWidths('service editor')
+  await shot('ServiceEditor')
+  await envField('服务地址').fill('https://orders.intra/another')
+  assert.equal(await envField('API 调试权限').inputValue(),'NONE')
+  assert.equal(await p.getByText(/仅预览，未写入记录/).count(),0)
+  await btn('取消').click()
   await checkWidths('environments')
   await btn('查看异常').click()
   assert.equal(await btn('API 网关 TEST').count(), 0)

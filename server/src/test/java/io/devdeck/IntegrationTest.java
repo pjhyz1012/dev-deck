@@ -339,12 +339,12 @@ class IntegrationTest {
     private static String base() { return "http://127.0.0.1:"+stub.getAddress().getPort(); }
 
     @Test void healthChecksRespectConfiguredBasesAndDoNotFollowRedirects(@Autowired ServiceProbe probe) {
-        var down=probe.check(base()+"/orders","HEALTH");
+        var down=probe.check(base()+"/orders","HEALTH",false);
         assertEquals("DOWN",down.health());
         assertEquals("2.0",down.version());
-        assertEquals("ERROR",probe.check(base()+"/moved","HEALTH").health());
+        assertEquals("ERROR",probe.check(base()+"/moved","HEALTH",false).health());
         Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                ()->probe.check(base()+"/other","ACTUATOR"));
+                ()->probe.check(base()+"/other","ACTUATOR",false));
     }
 
     @Autowired OpsSources ops;
@@ -481,6 +481,76 @@ class IntegrationTest {
                 .content(input.replace("/echo","/start"))).andExpect(jsonPath("$.status").value(302));
         mvc.perform(post(ids[0]).with(actor).with(csrf()).contentType("application/json")
                 .content(input.replace("/echo","/large"))).andExpect(status().isPayloadTooLarge());
+    }
+
+    @Test void onlinePermissionsAreScopedAndRevocable() throws Exception {
+        var actor=user("online-owner");
+        String project="""
+            {"name":"online","gitlabId":"","jobPath":"","agentProject":"","agentJob":""}
+            """;
+        var created=mvc.perform(post("/api/projects").with(actor).with(csrf()).contentType("application/json")
+                .content(project)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        String prefix="/api/projects/"+json.readTree(created).path("id").asText();
+        String path=prefix+"/environments";
+        String body="""
+            {"name":"inventory","stage":"TEST","base":"http://10.38.90.77:8080/test","type":"HEALTH",
+             "onlineCheck":true,"apiAccess":"WRITE","version":"","commit":"","docs":"","config":"","logs":""}
+            """;
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        var saved=mvc.perform(post(path).param("confirmWrite","true").with(actor).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.onlineCheck").value(true)).andReturn().getResponse().getContentAsByteArray();
+        var edit=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(saved);
+        String debug=prefix+"/debug/"+edit.path("id").asText();
+        mvc.perform(get(prefix+"/debug").with(actor)).andExpect(jsonPath("$[0].writable").value(true));
+        mvc.perform(get(prefix+"/debug").with(user("someone-else"))).andExpect(status().isNotFound());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json")
+                .content(body.replace("TEST","PROD").replace("WRITE","NONE")))
+                .andExpect(status().isOk());
+        mvc.perform(get(prefix+"/debug").with(actor)).andExpect(jsonPath("$.length()").value(1));
+        edit.put("apiAccess","READ");
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(edit.toString()))
+                .andExpect(status().isOk());
+        String request="""
+            {"method":"POST","path":"/inventory","body":"","headers":{},"revision":2,"confirmed":true}
+            """;
+        mvc.perform(post(debug).with(actor).with(csrf()).contentType("application/json").content(request))
+                .andExpect(status().isForbidden());
+        edit.put("revision",2).put("apiAccess","NONE").put("type","MANUAL");
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(edit.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.onlineCheck").value(false));
+        mvc.perform(post(debug).with(actor).with(csrf()).contentType("application/json").content(request))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test void previewChecksAreRestrictedAndNeverPersisted() throws Exception {
+        var actor=user("preview-owner");
+        String project="""
+            {"name":"preview","gitlabId":"","jobPath":"","agentProject":"","agentJob":""}
+            """;
+        var created=mvc.perform(post("/api/projects").with(actor).with(csrf()).contentType("application/json")
+                .content(project)).andReturn().getResponse().getContentAsByteArray();
+        String path="/api/projects/"+json.readTree(created).path("id").asText()+"/environments";
+        String preview=path+"/preview";
+        String request="""
+            {"base":"%s/orders","type":"ACTUATOR","stage":"TEST","confirmed":false}
+            """.formatted(base());
+        mvc.perform(post(preview).with(actor).contentType("application/json").content(request))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(preview).with(user("other")).with(csrf()).contentType("application/json").content(request))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(preview).with(actor).with(csrf()).contentType("application/json").content(request.replace("TEST","PROD")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(preview).with(actor).with(csrf()).contentType("application/json").content(request))
+                .andExpect(jsonPath("$.health").value("UP")).andExpect(jsonPath("$.version").value("1.2.3"));
+        mvc.perform(get(path).with(actor)).andExpect(jsonPath("$.entries.length()").value(0));
+        for(String bad:List.of("http://127.0.0.1/internal","http://169.254.169.254","http://[::1]",
+                "http://192.0.2.1","http://user@10.0.0.1","http://10.0.0.1/base?token=x",
+                "http://10.0.0.1/a/../b","http://10.0.0.1/a%2fb")) {
+            Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    ()->ServiceAccess.requireIntranet(bad));
+        }
     }
 
     @Test void environmentOwnershipAndRevisions() throws Exception {

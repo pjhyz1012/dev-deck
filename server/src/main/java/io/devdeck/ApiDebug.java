@@ -1,6 +1,5 @@
 package io.devdeck;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -20,9 +19,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/projects/{projectId}/debug")
 class ApiDebug {
     private final Environments environments;
-    private final List<String> allowed, writes;
-    int allowedCount() { return allowed.size(); }
-    long writeCount() { return allowed.stream().filter(writes::contains).count(); }
+    private final ServiceAccess access;
     private final Semaphore slots = new Semaphore(6);
     private final HttpClient client = HttpClient.newBuilder()
         .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(4)).build();
@@ -32,11 +29,9 @@ class ApiDebug {
     private static final Set<String> RESPONSE_HEADERS = Set.of("content-type","content-length","date",
         "cache-control","etag","last-modified","x-request-id","x-trace-id","traceparent","retry-after");
 
-    ApiDebug(Environments environments, @Value("${deck.api-bases}") String bases,
-             @Value("${deck.api-write-bases}") String writeBases) {
-        this.environments = environments;
-        allowed = ServiceProbe.parseBases(bases, "API_BASES");
-        writes = ServiceProbe.parseBases(writeBases, "API_WRITE_BASES");
+    ApiDebug(Environments environments,ServiceAccess access) {
+        this.environments=environments;
+        this.access=access;
     }
 
     record Target(String id, String name, String stage, String base, long revision, boolean writable) {}
@@ -47,8 +42,8 @@ class ApiDebug {
     @GetMapping
     List<Target> targets(Principal user, @PathVariable String projectId) {
         return environments.list(user,projectId).entries().stream()
-            .filter(e -> allowed.contains(e.base()))
-            .map(e -> new Target(e.id(), e.name(), e.stage(), e.base(), e.revision(), writes.contains(e.base())))
+            .filter(e -> access.mode(e.base(),e.apiAccess())!=ServiceAccess.Mode.NONE)
+            .map(e -> new Target(e.id(), e.name(), e.stage(), e.base(), e.revision(), access.mode(e.base(),e.apiAccess())==ServiceAccess.Mode.WRITE))
             .toList();
     }
 
@@ -108,6 +103,7 @@ class ApiDebug {
         if (!slots.tryAcquire()) throw new ResponseStatusException(TOO_MANY_REQUESTS);
         try {
             var request = prepare(target,input);
+            access.checkApi(target.base(),target.writable()?ServiceAccess.Mode.WRITE:ServiceAccess.Mode.READ);
             long start = System.nanoTime();
             var call = client.sendAsync(request, info -> new LimitedBody());
             HttpResponse<byte[]> response;

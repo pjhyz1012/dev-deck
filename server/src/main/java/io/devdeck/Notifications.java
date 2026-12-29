@@ -143,7 +143,7 @@ class Notifications {
             try {
                 var inventory=environments.list(user,p.id());
                 for(var e:inventory.entries()){
-                    if(e.type().equals("MANUAL") || !inventory.bases().contains(e.base())) continue;
+                    if(e.type().equals("MANUAL") || (!e.onlineCheck() && !inventory.bases().contains(e.base()))) continue;
                     String key="health:"+p.id()+":"+e.id()+":"+e.revision();
                     try {batch.service(p,key,environments.check(user,p.id(),e.id(),e.revision()));}
                     catch(RuntimeException ex){batch.failed(key,e.name()+" · "+e.stage()+" 检查未完成");}

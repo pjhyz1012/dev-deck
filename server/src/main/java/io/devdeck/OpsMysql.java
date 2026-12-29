@@ -19,7 +19,19 @@ class OpsMysql {
     interface Reader<T> { T read(Connection connection) throws SQLException; }
 
     private <T> T read(String id, Reader<T> reader) {
-        var source=sources.find("mysql",id);
+        return read(sources.find("mysql",id),reader);
+    }
+
+    void check(OpsSources.Source source) {
+        read(source,c->{
+            try(var statement=c.createStatement(); var result=statement.executeQuery("SELECT 1")) {
+                if(!result.next()) throw new SQLException();
+                return true;
+            }
+        });
+    }
+
+    private <T> T read(OpsSources.Source source, Reader<T> reader) {
         String url="jdbc:mysql://"+source.host()+":"+source.port()+"/"+source.database()
                 +"?connectTimeout=3500&socketTimeout=9000&allowMultiQueries=false&allowLoadLocalInfile=false"
                 +"&allowUrlInLocalInfile=false&autoDeserialize=false&maxAllowedPacket=2097152"

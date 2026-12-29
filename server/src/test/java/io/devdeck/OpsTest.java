@@ -27,14 +27,15 @@ class OpsTest {
           [{"kind":"redis","id":"demo","label":"Demo","host":"private-host","port":6379,
             "database":"0","user":"fixture","password":"read-secret","prefix":"order:"}]
           """;
-        var sources=new OpsSources(mapper,raw);
+        var store=org.mockito.Mockito.mock(OpsStore.class);
+        var sources=new OpsSources(mapper,raw,store);
         var json=mapper.writeValueAsString(sources.options());
         assertFalse(json.contains("private-host"));
         assertFalse(json.contains("read-secret"));
         assertThrows(ResponseStatusException.class,()->sources.find("mysql","demo"));
         var redis=new OpsRedis(sources);
         assertThrows(ResponseStatusException.class,()->redis.lookup(new OpsRedis.Lookup("demo","other:1",null)));
-        assertThrows(IllegalArgumentException.class,()->new OpsSources(mapper,raw.replace("order:","")));
-        assertThrows(IllegalArgumentException.class,()->new OpsSources(mapper,raw.replace("private-host","http://test")));
+        assertThrows(IllegalArgumentException.class,()->new OpsSources(mapper,raw.replace("order:",""),store));
+        assertThrows(IllegalArgumentException.class,()->new OpsSources(mapper,raw.replace("private-host","http://test"),store));
     }
 }

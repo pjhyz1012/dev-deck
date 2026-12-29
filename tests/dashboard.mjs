@@ -130,6 +130,10 @@ try {
     }
     if (!new URL(req.url()).pathname.startsWith('/api/')) return route.continue()
     const path = new URL(req.url()).pathname.slice(5)
+    if(path==='ops/settings')return route.fulfill({json:[
+      {id:'test',kind:'mysql',label:'订单服务 · TEST',host:'mysql.intra',port:3306,database:'orders',user:'order_reader',tls:'verify',prefix:'',revision:'env',configured:true},
+      {id:'cache',kind:'redis',label:'缓存 · TEST',host:'cache.intra',port:6379,database:'0',user:'cache_reader',tls:'verify',prefix:'orders:',revision:'new',configured:false}
+    ]})
     if(path==='ops/sources')return route.fulfill({json:[
       {id:'test',kind:'mysql',label:'订单服务 · TEST',prefix:''},
       {id:'uat',kind:'mysql',label:'订单服务 · UAT',prefix:''},
@@ -374,7 +378,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-120-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-130-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -393,6 +397,23 @@ try {
   await p.getByText('82%', { exact: true }).waitFor()
   await shot('Home')
   await btn('数据与运维').click()
+  await btn('数据源管理').click()
+  await btn('编辑 订单服务 · TEST').waitFor()
+  await checkWidths('source list')
+  await shot('Sources')
+  await btn('编辑 订单服务 · TEST').click()
+  const connectionPassword=p.getByLabel('连接密码',{exact:true})
+  assert.equal(await connectionPassword.inputValue(),'')
+  await p.getByLabel('主机',{exact:true}).fill('mysql2.intra')
+  assert.equal(await connectionPassword.evaluate(el=>el.required),true)
+  await shot('SourceEditor')
+  await btn('关闭').click()
+  await btn('新增数据源').click()
+  await btn('Redis').click()
+  await p.getByLabel('键前缀',{exact:true}).waitFor()
+  await checkWidths('source editor')
+  await btn('关闭').click()
+  await btn('MySQL 查询').click()
   const sqlInput=p.getByRole('textbox',{name:'只读 SQL'})
   await sqlInput.click()
   await p.keyboard.insertText('SELECT order_id, channel, amount, status FROM orders ORDER BY order_id DESC LIMIT 10')
@@ -805,6 +826,16 @@ try {
   assert.doesNotMatch(JSON.stringify(release), /Order.java|81fe260/)
   await btn('应用导航').click()
   await shot('Apps')
+  const groups=p.getByLabel('应用分组',{exact:true})
+  if(await p.evaluate(()=>CSS.supports('appearance','base-select'))){
+    await groups.click()
+    await p.waitForSelector('select:open')
+    await shot('GroupPicker')
+    await p.keyboard.press('Escape')
+  }
+  await groups.selectOption({index:1})
+  assert.equal(await p.locator('.group-picker span').innerText(),await groups.inputValue())
+  await groups.selectOption('')
   await btn('列表视图').click()
   await checkWidths('list')
   await btn('切换主题').click()

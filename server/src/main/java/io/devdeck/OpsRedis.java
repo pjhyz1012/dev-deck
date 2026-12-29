@@ -15,20 +15,33 @@ class OpsRedis {
     private final OpsSources sources;
     OpsRedis(OpsSources sources){this.sources=sources;}
 
-    @PostMapping
-    Value lookup(@RequestBody Lookup input) {
-        var source=sources.find("redis",input.source());
-        String key=input.key(), member=input.member()==null?"":input.member();
-        if(key==null || !key.startsWith(source.scope()) || key.length()>512 || member.length()>512)
-            throw new ResponseStatusException(BAD_REQUEST);
+    private Jedis connect(OpsSources.Source source) {
         var ssl=new SSLParameters();
         ssl.setEndpointIdentificationAlgorithm("HTTPS");
         var config=DefaultJedisClientConfig.builder()
             .user(source.user()).password(source.password()).database(Integer.parseInt(source.database()))
             .connectionTimeoutMillis(3000).socketTimeoutMillis(3500)
             .ssl(source.mode().equals("verify")).sslParameters(ssl).build();
+        return new Jedis(new HostAndPort(source.host(),source.port()),config);
+    }
+
+    void check(OpsSources.Source source) {
         sources.acquire();
-        try(var client=new Jedis(new HostAndPort(source.host(),source.port()),config)) {
+        try(var client=connect(source)) {
+            client.type(source.scope());
+        }catch(JedisException e) {
+            throw new ResponseStatusException(BAD_GATEWAY);
+        }finally{sources.release();}
+    }
+
+    @PostMapping
+    Value lookup(@RequestBody Lookup input) {
+        var source=sources.find("redis",input.source());
+        String key=input.key(), member=input.member()==null?"":input.member();
+        if(key==null || !key.startsWith(source.scope()) || key.length()>512 || member.length()>512)
+            throw new ResponseStatusException(BAD_REQUEST);
+        sources.acquire();
+        try(var client=connect(source)) {
             String type=client.type(key);
             long ttl=client.ttl(key);
             if(ttl==-2 || type.equals("none"))return new Value("none",-2,0,null,false);

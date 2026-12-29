@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.2.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.3.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -48,9 +48,9 @@ docker compose -f compose.server.yaml ps
 - 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目、环境、检查记录和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
 - 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
 
-## v1.2 升级与验收
+## v1.3 升级与验收
 
-从 v1.1 升级无需新增数据库迁移。数据源默认关闭，旧工作台可直接使用脚本库。
+从 v1.2 升级时，服务端通过 Flyway V6 在工作台数据库创建 `ops_source` 表。应用账号需要建表权限。原有 `OPS_SOURCES` 继续生效。
 
 已有 Compose 部署请在原项目目录操作，保留原有的环境文件、数据库卷、项目名和账号名。先备份数据库与配置，再更新代码。以下示例适用于本仓库默认的 MySQL 容器，导出的 SQL 含内网数据，需妥善保管并转存到受控备份位置。
 
@@ -224,7 +224,13 @@ LOKI_SOURCES=11111111-1111-1111-1111-111111111111:TEST=shop,11111111-1111-1111-1
 
 ### 可选的 MySQL 和 Redis 数据源
 
-`OPS_SOURCES` 为空时不连接业务库。配置后，同一实例的登录用户均可使用已配置的数据源。请只接入允许他们读取的数据，优先使用脱敏视图或只读副本。不要复用 DevDeck 自身的数据库账号。以下为服务端 `.env` 单行示例，按需保留对应条目，替换示例地址和密码后重新创建服务端容器。不要将实际配置提交到仓库。
+服务端版可在「数据与运维 → 数据源管理」新增 MySQL 或 Redis，填写地址、端口、库名或编号、只读账号、密码与 TLS 模式。Redis 需要指定键前缀。使用「测试连接」检查基本读取（MySQL 执行 SELECT 1，Redis 检查前缀同名键的类型）。测试不保存配置，也不能保证每张表或每个键都已授权。保存后立即生效，「去查询」会选中该连接。另一台电脑重新进入页面即可读取最新配置。遇到修改冲突时，请刷新列表核对后重试。
+
+- 在线配置属于当前工作台账号，独立存入工作台数据库。主机、端口、用户名等连接信息对登录者可见。密码使用 AES-GCM 加密保存，编辑留空即可沿用。变更主机、端口、用户名或 TLS 模式时须重新输入密码。请只在可信设备上通过 HTTPS 使用此功能，限制服务端对外连接范围，并使用独立只读账号。
+- 默认使用 `DECK_PASSWORD` 派生密钥，无需额外配置。建议首次保存前通过 `OPS_MASTER_KEY` 设定独立随机密钥（至少 32 个字符，可用 `openssl rand -hex 32` 生成）并单独备份。更换实际使用的密钥或未设置独立密钥时修改登录密码，需重新填写各在线数据源密码并保存。工作台 JSON 不含在线连接和密码。
+- 仍支持用 `OPS_SOURCES` 预置数据源。可在线编辑预置连接并优先使用在线配置，恢复时移除覆盖项。若需彻底移除预置项，仍须从环境配置中删除。纯在线数据源可直接在页面删除。两种方式合计最多 24 个。工作台主数据库的 `DB_URL` 和 API 调试的 `API_BASES` 仍由部署端管理。
+
+以下为服务端 `.env` 单行示例，按需保留对应条目，替换示例地址和密码后重新创建服务端容器。不要将实际配置提交到仓库。
 
 ```dotenv
 OPS_SOURCES='[{"id":"orders","kind":"mysql","label":"订单测试库","host":"mysql.intra","port":3306,"database":"orders","user":"deck_reader","password":"REPLACE_MYSQL_PASSWORD"},{"id":"cache","kind":"redis","label":"订单缓存","host":"redis.intra","port":6379,"database":"0","user":"deck_cache_reader","password":"REPLACE_REDIS_PASSWORD","prefix":"orders:"}]'
@@ -291,7 +297,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.2.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.3.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -357,7 +363,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.2.0
+docker save -o devdeck.tar devdeck:1.3.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

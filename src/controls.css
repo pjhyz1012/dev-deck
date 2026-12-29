@@ -1,0 +1,177 @@
+/* Keep the dark navigation rail unobtrusive, including on Windows. */
+aside {
+  --thumb: #879ec059;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb) transparent;
+}
+aside:is(:hover, :focus-within) {
+  --thumb: #9fb8df9c;
+}
+@supports selector(::-webkit-scrollbar) {
+  aside {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  aside::-webkit-scrollbar {
+    width: 8px;
+  }
+  aside::-webkit-scrollbar-thumb {
+    background: var(--thumb);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 10px;
+  }
+  aside::-webkit-scrollbar-thumb:hover {
+    background-color: #aec5ec;
+  }
+  aside::-webkit-scrollbar-track {
+    background: transparent;
+    margin-block: 12px;
+  }
+}
+
+select {
+  cursor: pointer;
+  max-width: 100%;
+  line-height: 1.4;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+select:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+select:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+}
+select option {
+  color: var(--fg);
+  background: var(--paper);
+}
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    align-items: center;
+    gap: 10px;
+    padding-block: 8px;
+  }
+  select::picker-icon {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border: solid var(--muted);
+    border-width: 0 1.6px 1.6px 0;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.16s;
+    margin-inline: auto 2px;
+  }
+  select:open::picker-icon {
+    border-color: var(--blue);
+    transform: translateY(2px) rotate(225deg);
+  }
+  select:open {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 12%, transparent);
+  }
+  select::picker(select) {
+    font: inherit;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 5px;
+    margin-block: 5px;
+    max-height: min(330px, 50dvh);
+    max-width: calc(100vw - 20px);
+    box-shadow:
+      0 4px 10px #0b1c3210,
+      0 14px 36px #0b1c3226;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+  select option {
+    padding: 9px 11px;
+    border-radius: 7px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+    cursor: pointer;
+    gap: 16px;
+  }
+  select option:checked {
+    background: var(--tint);
+    color: var(--blue);
+    font-weight: 600;
+  }
+  select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--blue);
+  }
+  select option:is(:hover, :focus-visible):not(:disabled) {
+    background: color-mix(in srgb, var(--blue) 13%, var(--paper));
+    outline: none;
+  }
+  select option:disabled {
+    color: var(--muted);
+    cursor: default;
+  }
+}
+
+/* A wrapping label gives even a 24-character group its full height. */
+.app-page .group-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: min(144px, 100%);
+  max-width: 100%;
+  padding: 9px 36px 9px 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.app-page .group-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: transparent;
+  background: var(--paper);
+}
+.group-picker span,
+.group-picker svg {
+  pointer-events: none;
+  z-index: 1;
+}
+.group-picker select::picker-icon {
+  display: none;
+}
+.group-picker svg {
+  position: absolute;
+  right: 12px;
+  color: var(--muted);
+  width: 16px;
+}
+.group-picker select:open ~ svg {
+  color: var(--blue);
+  transform: rotate(180deg);
+}
+.app-page .row.wrap input[type='search'] {
+  min-width: min(175px, 100%);
+}
+@media (max-width: 560px) {
+  .app-page .group-picker {
+    flex: 1 1 auto;
+  }
+  .app-page .row.wrap input[type='search'] {
+    flex-basis: 100%;
+    order: 1;
+  }
+}

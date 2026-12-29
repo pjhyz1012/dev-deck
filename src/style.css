@@ -1523,9 +1523,6 @@ nav hr ~ button svg {
   .tool-btn {
     font-size: 12px;
   }
-  .app-page .row.wrap select {
-    max-width: 125px;
-  }
   .app-page .view-options {
     margin-left: auto;
   }

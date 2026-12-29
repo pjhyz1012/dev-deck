@@ -347,6 +347,52 @@ class IntegrationTest {
                 ()->probe.check(base()+"/other","ACTUATOR"));
     }
 
+    @Autowired OpsSources ops;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
+
+    @Test void onlineSourcesKeepCredentialsPrivateAndRequireFreshRevisions() throws Exception {
+        String path="/api/ops/settings";
+        var actor=user("operator");
+        String payload="""
+          {"source":{"kind":"redis","label":"Test","host":"cache.intra","port":6379,
+           "database":"0","user":"reader","prefix":"test:","tls":"verify","password":"secret-sample"}}
+          """;
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(post(path).with(actor).contentType("application/json").content(payload))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json")
+                .content(payload.replace("test:",""))).andExpect(status().isBadRequest());
+        var saved=mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(payload))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        String id=json.readTree(saved).path("id").asText();
+        try {
+            var entry=mvc.perform(get(path).with(actor)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].password").doesNotExist())
+                    .andReturn().getResponse().getContentAsByteArray();
+            String revision=json.readTree(entry).get(0).path("revision").asText();
+            var row=db.queryForMap("SELECT * FROM ops_source WHERE source_id=?",id);
+            Assertions.assertFalse(row.toString().contains("secret-sample"));
+            assertEquals("secret-sample",ops.find("redis",id).password());
+            var edit=json.readTree(payload);
+            ((com.fasterxml.jackson.databind.node.ObjectNode)edit).put("revision",revision);
+            var source=(com.fasterxml.jackson.databind.node.ObjectNode)edit.path("source");
+            source.put("id",id).put("label","Renamed").put("password","").put("host","other.intra");
+            mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(edit.toString()))
+                    .andExpect(status().isBadRequest());
+            source.put("host","cache.intra");
+            mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(edit.toString()))
+                    .andExpect(status().isOk());
+            mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(edit.toString()))
+                    .andExpect(status().isConflict());
+            assertEquals("secret-sample",ops.find("redis",id).password());
+            mvc.perform(delete(path+"/"+id).param("revision",revision).with(actor).with(csrf()))
+                    .andExpect(status().isConflict());
+            mvc.perform(delete(path+"/"+id).param("revision",ops.details().getFirst().revision()).with(actor).with(csrf()))
+                    .andExpect(status().isNoContent());
+            Assertions.assertTrue(ops.options().isEmpty());
+        } finally { db.update("DELETE FROM ops_source WHERE source_id=?",id); }
+    }
+
     @Test void operationsRequireSessionAndCsrf() throws Exception {
         var actor=user("ops-owner");
         String path="/api/ops/mysql/query";

@@ -11,6 +11,7 @@ import {
 } from 'vue'
 import {
   LayoutDashboard,
+  ChevronDown,
   Database,
   FileText,
   Rocket,
@@ -863,10 +864,14 @@ async function applyBackup() {
             <p>拖动排序 · 星标应用显示在首页</p>
           </header>
           <div class="row wrap">
-            <select v-model="group" aria-label="应用分组">
-              <option value="">全部分组</option>
-              <option v-for="g in groups" :key="g">{{ g }}</option>
-            </select>
+            <div class="group-picker">
+              <select v-model="group" aria-label="应用分组">
+                <option value="">全部分组</option>
+                <option v-for="g in groups" :key="g">{{ g }}</option>
+              </select>
+              <span aria-hidden="true">{{ group || '全部分组' }}</span>
+              <ChevronDown aria-hidden="true" />
+            </div>
             <input
               type="search"
               class="grow"

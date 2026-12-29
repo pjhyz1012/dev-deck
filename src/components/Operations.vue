@@ -11,6 +11,7 @@ import {
   ChartNoAxesCombined,
   Bookmark,
   Search,
+  ServerCog,
 } from '@lucide/vue'
 import { api, ApiError, serverMode } from '../api'
 import type { Workspace } from '../model'
@@ -28,6 +29,7 @@ import {
 } from '../operations'
 import ScriptLibrary from './ScriptLibrary.vue'
 import CodePane from './CodePane.vue'
+import SourceSettings from './SourceSettings.vue'
 import Reachability from './Reachability.vue'
 const props = defineProps<{ dev: Development; workspace: Workspace; dark: boolean }>()
 defineEmits<{ message: [text: string]; setup: [] }>()
@@ -37,6 +39,7 @@ const modes = {
   redis: { name: 'Redis 查询', icon: Layers },
   check: { name: '连通性', icon: Radio },
   scripts: { name: '脚本库', icon: FileCode2 },
+  settings: { name: '数据源管理', icon: ServerCog },
 }
 const mode = ref<keyof typeof modes>(serverMode ? 'mysql' : 'scripts')
 const sources = ref<Source[]>([])
@@ -103,6 +106,7 @@ async function run(label: string, action: () => Promise<void>) {
             ? '请核对键前缀及成员格式。'
             : '请检查表名。',
       404: '未找到数据源或表，请检查名称和访问权限。',
+      412: '无法解密连接密码，请在数据源管理中重新填写密码并保存。',
       413: '返回内容过大，请缩小范围。',
       422: 'SQL、字段或表名无效，请为重名列指定不同别名。',
       502: '连接或读取失败，请检查服务、凭证、权限及查询内容。',
@@ -112,19 +116,35 @@ async function run(label: string, action: () => Promise<void>) {
     busy.value = ''
   }
 }
-async function init() {
+let request = 0
+async function init(id?: string) {
+  const token = ++request
   if (!serverMode) return
   configError.value = ''
   try {
-    sources.value = await api<Source[]>('ops/sources')
+    const response = await api<Source[]>('ops/sources')
+    if (token !== request) return
+    sources.value = response
     source.value = mysql.value[0]?.id || ''
     target.value = mysql.value[1]?.id || source.value
     cache.value = redis.value[0]?.id || ''
+    const saved = response.find((item) => item.id === id)
+    if (saved) selectSource(saved)
+    key.value = prefix.value
+    member.value = ''
   } catch (e) {
     configError.value = (e as Error).message
   }
 }
-onMounted(init)
+function selectSource(s: Source) {
+  if (s.kind === 'mysql') source.value = s.id
+  else cache.value = s.id
+}
+async function useSource(s: Source) {
+  await init(s.id)
+  if (!configError.value && sources.value.some((item) => item.id === s.id)) mode.value = s.kind
+}
+onMounted(() => init())
 function execute(analyze = false) {
   if (!source.value || busy.value || !sql.value.trim() || sql.value.length > 12000) return
   const snapshot = sql.value
@@ -163,9 +183,9 @@ function lookup() {
     })
   })
 }
-function saveSQL(){
- seed.value=sql.value
- mode.value='scripts'
+function saveSQL() {
+  seed.value = sql.value
+  mode.value = 'scripts'
 }
 function load(text: string) {
   if (sql.value && sql.value !== text && !confirm('替换编辑器中的 SQL？')) return
@@ -179,6 +199,7 @@ function load(text: string) {
       <template v-for="(item, k) in modes" :key="k">
         <button
           v-if="serverMode || k === 'scripts'"
+          :style="k === 'settings' ? { marginLeft: 'auto' } : undefined"
           :disabled="!!busy"
           :class="{ selected: mode === k }"
           @click="mode = k"
@@ -187,11 +208,16 @@ function load(text: string) {
         </button>
       </template>
     </div>
-    <p v-if="configError && mode !== 'scripts' && mode !== 'check'" role="alert" class="red">
-      {{ configError }}<button @click="init">重新加载</button>
+    <p
+      v-if="configError && mode !== 'scripts' && mode !== 'check' && mode !== 'settings'"
+      role="alert"
+      class="red"
+    >
+      {{ configError }}<button @click="init()">重新加载</button>
     </p>
+    <SourceSettings v-if="mode === 'settings'" @changed="init" @use="useSource" />
     <ScriptLibrary
-      v-if="mode === 'scripts'"
+      v-else-if="mode === 'scripts'"
       :seed="seed"
       :workspace="workspace"
       @consumed="seed = ''"
@@ -204,7 +230,9 @@ function load(text: string) {
         <h2><Layers />按键读取</h2>
         <small>仅支持指定前缀内的完整键名</small>
       </header>
-      <p v-if="!redis.length">尚未配置 Redis，请在服务端 OPS_SOURCES 中添加只读连接。</p>
+      <p v-if="!redis.length">
+        尚未配置 Redis 只读连接。<button class="plain" @click="mode = 'settings'">前往数据源管理</button>
+      </p>
       <template v-else>
         <label
           >Redis 数据源<select v-model="cache" :disabled="!!busy">
@@ -228,8 +256,7 @@ function load(text: string) {
           <p v-if="entry.type === 'none'">键不存在或已过期。</p>
           <template v-else>
             <div class="row wrap">
-              <em>{{ entry.type }}</em
-              ><b v-if="entry.size >= 0">{{ entry.size }} {{ prompt }}</b
+              <em>{{ entry.type }}</em><b v-if="entry.size >= 0">{{ entry.size }} {{ prompt }}</b
               ><small>{{ entry.ttl === -1 ? '无过期时间' : '剩余 ' + entry.ttl + ' 秒' }}</small>
             </div>
             <pre v-if="entry.value !== null">{{ entry.value || '（空字符串）' }}</pre>
@@ -247,15 +274,14 @@ function load(text: string) {
       <article class="panel">
         <header class="wrap">
           <h2><Database />只读查询</h2>
-          <button
-            @click="saveSQL"
-            :disabled="!sql.trim() || sql.length > 12000 || !!busy"
-          >
+          <button @click="saveSQL" :disabled="!sql.trim() || sql.length > 12000 || !!busy">
             <Bookmark />存入脚本库
           </button>
         </header>
         <p v-if="!mysql.length">
-          尚未配置 MySQL。可先编写 SQL，在服务端 OPS_SOURCES 中添加只读连接后查询。
+          尚未配置 MySQL 只读连接。<button class="plain" @click="mode = 'settings'">
+            前往数据源管理
+          </button>
         </p>
         <label v-else
           >MySQL 数据源<select :disabled="!!busy" v-model="source">
@@ -352,7 +378,9 @@ function load(text: string) {
         <h2><GitCompareArrows />表结构对比</h2>
         <small>以左侧为基准，比较字段和索引</small>
       </header>
-      <p v-if="!mysql.length">请先在服务端 OPS_SOURCES 中添加 MySQL 只读连接。</p>
+      <p v-if="!mysql.length">
+        尚未配置 MySQL 只读连接。<button class="plain" @click="mode = 'settings'">前往数据源管理</button>
+      </p>
       <template v-else>
         <div class="pair">
           <div class="stack">

@@ -284,7 +284,7 @@ function load(text: string) {
           </button>
         </p>
         <label v-else
-          >MySQL 数据源<select :disabled="!!busy" v-model="source">
+          >MySQL 数据源<select aria-label="MySQL 数据源" :disabled="!!busy" v-model="source">
             <option v-for="s in mysql" :key="s.id" :value="s.id">{{ s.label }}</option>
           </select></label
         >

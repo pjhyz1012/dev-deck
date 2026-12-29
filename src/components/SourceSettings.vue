@@ -277,7 +277,7 @@ async function remove() {
             :disabled="!!busy"
         /></label>
         <label
-          >传输安全<select v-model="draft.tls" :disabled="!!busy">
+          >传输安全<select aria-label="传输安全" v-model="draft.tls" :disabled="!!busy">
             <option value="verify">TLS · 验证证书</option>
             <option v-if="draft.kind === 'mysql'" value="required">TLS · 仅加密</option>
             <option v-else value="off">关闭 TLS</option>

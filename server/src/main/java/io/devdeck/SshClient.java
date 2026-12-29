@@ -90,7 +90,10 @@ final class SshClient implements AutoCloseable {
         shell.setPtyType("xterm-256color",cols,rows,0,0);
         InputStream output = shell.getInputStream();
         input = shell.getOutputStream();
-        shell.connect(TIMEOUT);
+        // A nonzero channel timeout also requests replies to every window-change.
+        // Servers may never acknowledge resizing, which would stall keyboard input.
+        // Session connection and the WebSocket opening phase have separate deadlines.
+        shell.connect();
         return output;
     }
 

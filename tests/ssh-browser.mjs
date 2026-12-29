@@ -91,6 +91,12 @@ export async function checkTerminal(page, btn, label) {
     }
     await btn('放大终端').click()
     await btn('还原终端').click()
+    await page.keyboard.type('resized')
+    await page.waitForFunction(
+      () => document.querySelector('.xterm-rows')?.textContent.includes('resized'),
+      undefined,
+      { timeout: 4000 },
+    )
     await btn('断开').click()
     await btn('连接主机').waitFor()
   }

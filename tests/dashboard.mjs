@@ -359,6 +359,7 @@ try {
       workspace: { revision: 1, data: w },
       projects: list,
       connections: { gitlab: true, jenkins: true, agent: true },
+      'ssh/hosts': [{id:'test',revision:'rev',host:'dev.intra',username:'deploy',port:22,name:'订单服务 01',group:'测试环境',fingerprint:'SHA256:'+'a'.repeat(43)}],
       'projects/p0/builds': builds,
       'projects/p0/git/commits': changes,
       'projects/p0/git/merges': changes,
@@ -383,7 +384,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-140-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-150-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -401,6 +402,20 @@ try {
   await btn('查看构建 #248 日志').waitFor()
   await p.getByText('82%', { exact: true }).waitFor()
   await shot('Home')
+  await btn('SSH 终端').click()
+  await btn('连接主机').waitFor()
+  await checkWidths('ssh')
+  await shot('SSH')
+  await btn('连接主机').click()
+  await p.getByLabel('认证方式',{exact:true}).selectOption('key')
+  await checkWidths('ssh credentials')
+  await btn('取消').click()
+  await btn('编辑主机').click()
+  await p.getByLabel('主机地址',{exact:true}).fill('other.intra')
+  assert.equal(await p.getByLabel('SHA256 指纹',{exact:true}).inputValue(),'')
+  assert.equal(await btn('保存主机').isDisabled(),true)
+  await checkWidths('ssh host')
+  await btn('取消').click()
   await btn('数据与运维').click()
   await btn('数据源管理').click()
   await btn('编辑 订单服务 · TEST').waitFor()

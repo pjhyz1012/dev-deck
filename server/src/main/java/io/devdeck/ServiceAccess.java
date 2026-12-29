@@ -47,13 +47,19 @@ class ServiceAccess {
         if(uri.getRawQuery()!=null || uri.getRawFragment()!=null || uri.getHost().contains("%") ||
                 !path.matches("(/[a-zA-Z0-9_.~-]+)*") || !uri.normalize().equals(uri))
             throw new ResponseStatusException(BAD_REQUEST);
+        resolveIntranet(uri.getHost());
+    }
+
+    static InetAddress resolveIntranet(String host) {
         try {
-            for(InetAddress addr:InetAddress.getAllByName(uri.getHost())) {
+            InetAddress[] addresses=InetAddress.getAllByName(host);
+            for(InetAddress addr:addresses) {
                 boolean internal=addr instanceof Inet4Address ? addr.isSiteLocalAddress()
                         : (addr.getAddress()[0]&0xfe)==0xfc;
                 if(!internal || NetworkInterface.getByInetAddress(addr)!=null)
                     throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
             }
+            return addresses[0];
         } catch(UnknownHostException | SocketException ex) {
             throw new ResponseStatusException(UNPROCESSABLE_ENTITY);
         }

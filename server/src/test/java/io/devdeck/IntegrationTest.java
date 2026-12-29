@@ -483,6 +483,44 @@ class IntegrationTest {
                 .content(input.replace("/echo","/large"))).andExpect(status().isPayloadTooLarge());
     }
 
+    @Test void sshHostsRequireOwnershipAndSingleUseTickets(@Autowired SshHosts ssh) throws Exception {
+        var owner=user("ssh-owner");
+        String base="/api/ssh/hosts";
+        String body="""
+            {"name":"orders","group":"TEST","host":"10.44.65.1","username":"deploy","port":22,
+             "fingerprint":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+            """;
+        mvc.perform(post(base).with(owner).contentType("application/json").content(body))
+            .andExpect(status().isForbidden());
+        mvc.perform(post(base).with(owner).with(csrf()).contentType("application/json")
+            .content(body.replace("10.44.65.1","127.0.0.1"))).andExpect(status().isUnprocessableEntity());
+        mvc.perform(post(base).with(owner).with(csrf()).contentType("application/json")
+            .content(body.replace("SHA256:",""))).andExpect(status().isBadRequest());
+        var saved=json.readTree(mvc.perform(post(base).with(owner).with(csrf())
+            .contentType("application/json").content(body)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsByteArray());
+        var id=saved.path("id").asText();
+        var revision=saved.path("revision").asText();
+        String path=base+"/"+id;
+        mvc.perform(get(base).with(user("other"))).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(path+"/ticket").with(user("other")).with(csrf()).param("revision",revision))
+            .andExpect(status().isConflict());
+        mvc.perform(post(path+"/ticket").with(owner).with(csrf()).param("revision",revision)
+            .with(req->{req.setServerName("devdeck.intra");return req;})).andExpect(status().isForbidden());
+        var result=mvc.perform(post(path+"/ticket").with(owner).with(csrf()).secure(true)
+            .param("revision",revision)).andExpect(status().isOk()).andReturn();
+        var token=json.readTree(result.getResponse().getContentAsByteArray()).path("ticket").asText();
+        var session=result.getRequest().getSession();
+        assertEquals(id,ssh.consume(()->"ssh-owner",session,token).id());
+        Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            ()->ssh.consume(()->"ssh-owner",session,token));
+        mvc.perform(delete(path).with(user("other")).with(csrf()).param("revision",revision))
+            .andExpect(status().isConflict());
+        mvc.perform(delete(path).with(owner).with(csrf()).param("revision",revision))
+            .andExpect(status().isNoContent());
+        mvc.perform(get(base).with(owner)).andExpect(jsonPath("$.length()").value(0));
+    }
+
     @Test void onlinePermissionsAreScopedAndRevocable() throws Exception {
         var actor=user("online-owner");
         String project="""

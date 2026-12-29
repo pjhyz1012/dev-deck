@@ -1,10 +1,10 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.4.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.5.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
-| 服务端版 | 个人登录、MySQL、定时工作报告、消息中心、开发中心、发布管理、环境管理、API 调试、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
+| 服务端版 | 个人登录、MySQL、定时工作报告、消息中心、开发中心、发布管理、环境管理、API 调试、SSH 终端、日志中心、个人知识库、GitLab、Jenkins、DevAgent、可选 AI 助手和全部基础工具 | `compose.server.yaml` |
 | 本地版 | 无登录，支持待办到期提醒、个人知识库和本地日志分析，工作台保存在浏览器，不显示开发中心 | `compose.yaml` |
 
 ## 工作台使用
@@ -48,7 +48,11 @@ docker compose -f compose.server.yaml ps
 - 使用本地版时，请先通过「个人设置 → 导出备份」保存 JSON，再到服务端版导入。不会自动上传旧数据。工作台备份不含开发中心的项目、环境、检查记录和诊断关联。其他页面已保存更新时，旧页面会暂停写入并提示。先导出未保存的修改，再刷新查看最新内容。
 - 服务器端会话闲置 8 小时失效。工具箱输入、构建日志和诊断报告正文不写入 DevDeck 数据库。随手记和备份均为明文，切勿记录密码或令牌。
 
-## v1.4 升级与验收
+## v1.5 升级与验收
+
+升级前备份工作台数据库和配置，Flyway V8 会创建 `ssh_host` 表，需要 CREATE 权限。侧栏「SSH 终端」支持在线管理主机、分组、指纹核对、密码和私钥登录。远程访问终端需开启 HTTPS 和 WebSocket，参见 [SSH 终端配置及使用说明](docs/ssh.md)。
+
+### v1.4 升级说明
 
 从 v1.3 升级时先备份工作台数据库。首次启动自动执行 Flyway V7，为 `service_environment` 添加健康检查和 API 授权字段，迁移账号需要 ALTER 权限。保留原有环境变量，已有记录默认沿用原授权。升级后可直接在「环境管理」添加或编辑服务环境。
 
@@ -296,7 +300,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.4.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.5.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -362,7 +366,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.4.0
+docker save -o devdeck.tar devdeck:1.5.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

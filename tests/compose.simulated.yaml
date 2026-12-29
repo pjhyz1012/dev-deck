@@ -24,6 +24,12 @@ services:
         redis-cli -h cache SET sample:hello cache-value
         redis-cli -h cache HSET sample:order status ready
         redis-cli -h cache ACL SETUSER fixture on '>ops-fixture-cache' '~sample:*' +type +ttl +strlen +getrange +hget +hstrlen +hlen '+client|setinfo'
+  sshfixture:
+    image: node:24-alpine
+    volumes:
+      - ./tests/ssh-fixture.mjs:/app/ssh-fixture.mjs:ro
+      - ./node_modules:/app/node_modules:ro
+    command: ["node","/app/ssh-fixture.mjs"]
   fixture:
     image: node:24-alpine
     environment:

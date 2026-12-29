@@ -1,3 +1,4 @@
+import { checkTerminal } from './ssh-browser.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 
@@ -43,6 +44,7 @@ try {
   await page.reload()
   await btn('开发中心').click()
   if (process.env.SIMULATED_UPSTREAM === 'true') {
+    await checkTerminal(page,btn,label)
     await btn('个人设置').click()
     await btn('验证 GitLab').click()
     await page.getByText('读取成功', { exact: true }).waitFor()

@@ -16,7 +16,7 @@ services:
       retries: 24
     restart: unless-stopped
   server:
-    image: devdeck-server:1.4.0
+    image: devdeck-server:1.5.0
     build:
       context: .
       dockerfile: Dockerfile.server
@@ -29,6 +29,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
       DECK_USER: ${DECK_USER:-admin}
       DECK_PASSWORD: ${DECK_PASSWORD:?set DECK_PASSWORD}
+      SERVER_FORWARD_HEADERS_STRATEGY: ${SERVER_FORWARD_HEADERS_STRATEGY:-none}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       GITLAB_URL: ${GITLAB_URL:-}
       GITLAB_TOKEN: ${GITLAB_TOKEN:-}

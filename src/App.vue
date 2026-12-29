@@ -20,6 +20,7 @@ import {
   Logs,
   Send,
   Server,
+  SquareTerminal,
   Sparkles,
   RotateCcw,
   List,
@@ -104,6 +105,8 @@ async function logout() {
     toast('退出失败，请刷新页面确认登录状态')
   }
 }
+const SshTerminal = defineAsyncComponent(() => import('./components/SshTerminal.vue'))
+const sshActive = ref(false)
 const Operations = defineAsyncComponent(() => import('./components/Operations.vue'))
 const Knowledge = defineAsyncComponent(() => import('./components/Knowledge.vue'))
 const seed = ref<Article>()
@@ -128,6 +131,7 @@ const pages = {
   releases: { name: '发布管理', icon: Rocket },
   environments: { name: '环境管理', icon: Server },
   debug: { name: 'API 调试', icon: Send },
+  ssh: { name: 'SSH 终端', icon: SquareTerminal },
   ops: { name: '数据与运维', icon: Database },
   logs: { name: '日志中心', icon: Logs },
   apps: { name: '应用导航', icon: LayoutGrid },
@@ -389,6 +393,13 @@ onUnmounted(() => {
   darkSystem.removeEventListener('change', systemChange)
 })
 function go(key: Page) {
+  if (
+    page.value === 'ssh' &&
+    key !== 'ssh' &&
+    sshActive.value &&
+    !confirm('离开页面会断开当前 SSH 连接，继续吗？')
+  )
+    return
   if (key !== 'reports') reportTarget.value = ''
   if (key !== 'knowledge') seed.value = undefined
   page.value = key
@@ -563,6 +574,7 @@ async function applyBackup() {
                   key !== 'projects' &&
                   key !== 'environments' &&
                   key !== 'debug' &&
+                  key !== 'ssh' &&
                   key !== 'releases'))
             "
             :aria-label="key === 'inbox' ? '消息中心' : undefined"
@@ -655,6 +667,7 @@ async function applyBackup() {
           @message="toast"
           @projects="go('projects')"
         />
+        <SshTerminal v-if="serverMode && page === 'ssh'" @active="sshActive = $event" />
         <Operations
           v-if="page === 'ops'"
           :workspace="d"

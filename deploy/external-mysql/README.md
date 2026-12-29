@@ -49,6 +49,7 @@ COOKIE_SECURE=false
 
 - `DB_URL` 必须是容器能访问的地址。数据库在同一宿主机时，请使用可达的内网域名，容器中的 `127.0.0.1` 指向容器自身。若 MySQL 仅监听宿主机回环地址，请先与 DBA 确认受限的接入方式。
 - 默认要求 Java 信任数据库证书并校验主机名。使用企业 CA 时，请使用已导入 CA 的内部 Java 21 镜像，或按下方配置 JDBC 专用信任库。不要为了消除证书错误关闭校验。
+- v1.5 起可在「SSH 终端」在线添加内网主机。先备份数据库，首次启动 Flyway V8 需 CREATE 权限创建 `ssh_host`。从另一台电脑登录终端时，需 HTTPS 入口并开启 WebSocket。参见 [SSH 终端配置示例](https://github.com/pjhyz1012/dev-deck/blob/main/docs/ssh.md)。
 - v1.4 起可在「环境管理 → 添加服务」或编辑已有环境时填写内网地址、测试健康接口并单独设置 API 调试权限，保存后立即生效。保留原有 `SERVICE_BASES`、`API_BASES`、`API_WRITE_BASES` 即可，新部署可留空。升级前备份工作台库，首次启动时 Flyway V7 需要 ALTER 权限为 `service_environment` 添加两个字段。
 - v1.3 起可直接在「数据与运维 → 数据源管理」添加、测试、编辑或删除业务库的只读连接，`OPS_SOURCES` 可留空。工作台自身仍通过 `DB_URL` 等参数启动。升级时 Flyway V6 会自动创建 `ops_source` 表。
 - 连接密码加密保存在工作台数据库中，不随 JSON 导出。默认从工作台登录密码派生密钥。首次保存前可选填独立的 `OPS_MASTER_KEY`（至少 32 个随机字符）并妥善备份。更换所用密钥后，需要在页面重新填写连接密码。GitLab、Jenkins 等集成可稍后按[主项目说明](https://github.com/pjhyz1012/dev-deck#readme)补充。

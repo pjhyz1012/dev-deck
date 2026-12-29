@@ -49,6 +49,7 @@ COOKIE_SECURE=false
 
 - `DB_URL` 必须是容器能访问的地址。数据库在同一宿主机时，请使用可达的内网域名，容器中的 `127.0.0.1` 指向容器自身。若 MySQL 仅监听宿主机回环地址，请先与 DBA 确认受限的接入方式。
 - 默认要求 Java 信任数据库证书并校验主机名。使用企业 CA 时，请使用已导入 CA 的内部 Java 21 镜像，或按下方配置 JDBC 专用信任库。不要为了消除证书错误关闭校验。
+- v1.8 起「AI 研发中心 → 代码审查」复用已有 GitLab 配置，也支持无需 GitLab 连接的手动差异导入。请先备份数据库，首次启动 Flyway V11 需要 CREATE、INDEX 权限。原端口及 MySQL 参数可以沿用。[代码审查说明](https://github.com/pjhyz1012/dev-deck/blob/main/README.md#代码审查与影响范围服务端版-v18)
 - v1.7 起「AI 研发中心」提供 Jenkins 本地诊断和报告历史，无需部署 DevAgent、GitLab 或模型。模型复核可在「模型设置」中在线配置，密钥沿用 `OPS_MASTER_KEY` 或登录密码加密。升级前请备份专用库，首次启动 Flyway V10 需要 CREATE 和 INDEX 权限。原端口与 MySQL 配置可以沿用。参见 [诊断与复核说明](https://github.com/pjhyz1012/dev-deck/blob/main/README.md#ai-研发中心服务端版-v17)。
 - v1.6 起可在「Jenkins 构建」在线配置连接，逐项授权并发起构建。升级前备份数据库，首次启动 Flyway V9 需要 CREATE、INDEX 权限。原端口与 MySQL 参数无需修改。参见 [Jenkins 构建使用说明](https://github.com/pjhyz1012/dev-deck/blob/main/docs/jenkins-builds.md)。
 - v1.5 起可在「SSH 终端」在线添加内网主机。先备份数据库，首次启动 Flyway V8 需 CREATE 权限创建 `ssh_host`。从另一台电脑登录终端时，需 HTTPS 入口并开启 WebSocket。参见 [SSH 终端配置示例](https://github.com/pjhyz1012/dev-deck/blob/main/docs/ssh.md)。

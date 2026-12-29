@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.7.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.8.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -102,6 +102,27 @@ docker compose -f compose.server.yaml ps
 GitLab 和只读 Jenkins 集成请使用仅读取所需项目的账号。需要触发构建时，单独为指定任务授予 Jenkins Job/Build 权限，并在工作台确认授权。构建列表有运行中记录时每 8 秒刷新一次，日志按 Jenkins 返回的偏移量每 2 秒增量读取，保留末尾 25 万字符。单次远端响应上限为 8 MiB，超限请在源系统查看。日志可能含敏感数据，请谨慎分享。
 
 DevAgent 适配 v0.28.0 的 `X-DevAgent-Key` 鉴权和 `/api/diagnoses` 接口。失败或不稳定的构建可在确认后发起诊断，工作台仅提交项目键、任务键和构建号。DevAgent 按自身配置访问日志和模型。已有任务的同一构建复用已关联的任务号，每 3 秒更新至结束。更换 Jenkins 路径或诊断映射会清除项目下旧的诊断关联，远端报告保留。
+
+## 代码审查与影响范围（服务端版 v1.8）
+
+「AI 研发中心」内可在「构建诊断」和「代码审查」之间切换。首次启动 Flyway V11 创建独立的审查历史表和索引，升级前备份专用数据库并核对 CREATE、INDEX 权限。
+
+- **GitLab 在线审查**。复用服务端只读 GitLab 连接和开发中心的数字项目 ID。选择最近的合并请求或提交，也可输入 MR 编号或提交 SHA。开发中心的「变更分析」弹窗也能直接生成审查报告。服务端会读取变更详情及差异，提交按完整 SHA 取数，MR 读取前后核对版本。仅显示与该版本匹配的 MR 流水线状态。不会在 GitLab 发表评论、批准或合并。
+- **手动导入**。服务端无法访问 GitLab 时，可在允许访问源码的电脑上生成普通 Git 差异，选择「导入差异」，粘贴文本或选择 UTF-8 文件。确认前先检查内容并遵循公司代码使用规定。原始差异会发给 DevDeck 服务端，在内存中分析，不写入报告，不自动发给模型。无需 GitLab、DevAgent 或模型连接。
+
+```sh
+# 已跟踪文件相对 HEAD 的改动
+git -c core.quotePath=false diff --no-color HEAD > changes.diff
+# 最近一次普通提交
+git -c core.quotePath=false diff --no-color HEAD~1 HEAD > last-commit.diff
+```
+
+手动导入上限 512000 字符，需要以 `diff --git` 开头的标准双向差异。两种方式均分析首批最多 100 个文件，GitLab 响应上限 8 MiB。二进制、折叠、截断或过长的行可能导致分析不完整。
+
+1. 「审查发现」标注文件、优先级和新旧行号。规则覆盖部分 SQL、Java 接口及事务、测试、前端调试语句等，按文件、规则和增删方向保留首个位置，最多展示 80 项。未命中不代表通过审查。
+2. 「影响范围」按路径推断模块和类型，列出差异中能解析的 Java 导入关系（常规 Maven 或 Gradle 目录，前 200 行内的直接导入，最多 24 条）。仅覆盖变更文件，不代表完整运行时依赖。可按新旧路径筛选文件。
+3. 「回归清单」按涉及领域生成建议，人工验证后勾选。进度随报告按账号保存，多个页面同时修改时会提示重新读取。报告是生成当时的快照，后续推送后应重新审查。删除项目不会清除报告，可在审查历史中单独删除。
+4. 「AI 评审建议」复用工作助手的模型设置及预览确认流程。默认带入变更标题、路径、规则结果和统计，不带入差异正文。发送前请核对材料及目标模型。助手回复遵循原有临时会话规则。
 
 ## 变更分析和构建排查（服务端版）
 
@@ -316,7 +337,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.7.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.8.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -382,7 +403,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.7.0
+docker save -o devdeck.tar devdeck:1.8.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

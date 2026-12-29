@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Sparkles } from '@lucide/vue'
+import { Sparkles, ClipboardCheck } from '@lucide/vue'
 import Modal from './Modal.vue'
+import type { ReviewTarget } from '../reviews'
 import { api } from '../api'
 import type { Project, Change } from '../development'
 import { summarize, changeContext, type Diff } from '../insights'
 const props = defineProps<{ project: Project; change: Change; kind: 'merges' | 'commits' }>()
-defineEmits<{ close: []; ask: [text: string] }>()
+defineEmits<{ report: [target: ReviewTarget]; close: []; ask: [text: string] }>()
 const data = ref<Diff>()
 const error = ref('')
 const busy = ref(false)
@@ -54,6 +55,19 @@ onMounted(load)
         <b>{{ data.files.length }} 个文件</b><strong>+{{ summary.added }}</strong
         ><span class="red">−{{ summary.removed }}</span
         ><i />
+        <button
+          class="primary"
+          @click="
+            $emit('report', {
+              projectId: project.id,
+              revision: project.revision,
+              kind,
+              ref: change.number.replace(/^!/, ''),
+            })
+          "
+        >
+          <ClipboardCheck />生成审查报告
+        </button>
         <button :disabled="!data.files.length" @click="$emit('ask', changeContext(label, data))">
           <Sparkles />AI 评审建议
         </button>

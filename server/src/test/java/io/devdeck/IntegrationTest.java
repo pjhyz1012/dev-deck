@@ -107,6 +107,13 @@ class IntegrationTest {
                         {"commits":[{"short_id":"abcd","title":"change","author_email":"private"}],
                          "diffs":[{"new_path":"a.sql","new_file":true,"diff":"secret"}],"compare_timeout":true}
                         """;
+                String mr="/api/v4/projects/42/merge_requests/12";
+                String sha="123abc"+"a".repeat(34);
+                if(path.equals(mr))data="{\"iid\":12,\"sha\":\""+sha+"\",\"title\":\"review\"}";
+                if(path.equals("/api/v4/projects/42/repository/commits/123abc"))
+                    data="{\"id\":\""+sha+"\",\"title\":\"commit\"}";
+                if(path.equals(mr+"/diffs") || path.equals("/api/v4/projects/42/repository/commits/"+sha+"/diff"))
+                    data=new ObjectMapper().writeValueAsString(List.of(Map.of("new_path","src/a.sql","diff","@@ -0,0 +1 @@\n+DROP TABLE sample_private;")));
                 if (path.equals("/api/v4/projects/42/repository/commits"))
                     data="[{\"short_id\":\"123abc\",\"title\":\"commit\"}]";
                 if (path.equals("/api/v4/projects/42/merge_requests") && query.contains("state=opened"))
@@ -323,6 +330,40 @@ class IntegrationTest {
             Assertions.assertFalse(models.current().settings().enabled());
         } finally { models.restore(saved.revision()); }
         assertEquals(original,models.current().settings());
+    }
+
+    @Test void reviewHistoryValidatesScopeAndChecklistVersion() throws Exception {
+        String project=java.util.UUID.randomUUID().toString();
+        db.update("INSERT INTO deck_project(id,owner_id,name,gitlab_id,job_path,agent_project,agent_job,revision) VALUES(?,?,?,?,?,?,?,1)",
+            project,"reviewer","code","42","","","");
+        String path="/api/reviews";
+        var actor=user("reviewer");
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        for(var target:List.of(new CodeReviews.Request(project,1,"merges","12",null),
+                new CodeReviews.Request(project,1,"commits","123abc",null),
+                new CodeReviews.Request(null,0,"patch",null,"diff --git a/a.sql b/a.sql\n@@ -0,0 +1 @@\n+DROP TABLE sample_private;"))) {
+            String body=json.writeValueAsString(target);
+            mvc.perform(post(path).with(actor).contentType("application/json").content(body)).andExpect(status().isForbidden());
+            String result=mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.report.findings[0].level").value("HIGH"))
+                .andReturn().getResponse().getContentAsString(UTF_8);
+            assertEquals(false,result.contains("sample_private"));
+            String detail=path+"/"+json.readTree(result).at("/entry/id").asText();
+            mvc.perform(get(detail).with(user("other"))).andExpect(status().isNotFound());
+            mvc.perform(get(path).with(user("other"))).andExpect(jsonPath("$.length()").value(0));
+            String progress="{\"version\":1,\"completed\":[0]}";
+            mvc.perform(put(detail+"/checks").with(actor).with(csrf()).contentType("application/json").content(progress))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+            mvc.perform(put(detail+"/checks").with(actor).with(csrf()).contentType("application/json").content(progress))
+                .andExpect(status().isConflict());
+            mvc.perform(get(detail).with(actor)).andExpect(jsonPath("$.completed[0]").value(0));
+            mvc.perform(delete(detail).with(user("other")).with(csrf())).andExpect(status().isNotFound());
+            mvc.perform(delete(detail).with(actor).with(csrf())).andExpect(status().isNoContent());
+        }
+        var stale=json.writeValueAsString(new CodeReviews.Request(project,3,"commits","123abc",null));
+        mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(stale))
+            .andExpect(status().isConflict());
+        db.update("DELETE FROM deck_project WHERE id=?",project);
     }
 
     @Test void assistantOffByDefault(@Autowired Remote remote) {

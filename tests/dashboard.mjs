@@ -149,6 +149,18 @@ try {
     ]})
     if(path==='ops/redis')return route.fulfill({json:{type:'string',ttl:30,size:9,value:'demo-only',limited:false}})
     if(path==='projects/p0/debug/api1/check')return route.fulfill({json:{status:200,elapsed:87,bytes:32}})
+    if (path.startsWith('reviews')) {
+      const entry={id:'review1',kind:'merges',project:'企业服务总线 · API 网关',ref:'!124',sha:'3be74e392bda'+'a'.repeat(28),title:'优化网关路由的缓存更新',author:'Demo',pipeline:'success',files:2,findings:2,checks:2,at:+time}
+      const paths=['gateway/src/main/java/com/demo/OrderController.java','db/migrations/V2__order.sql']
+      const report={files:paths.map((path,i)=>({path,from:'',action:'修改',added:12+i,removed:3,incomplete:false})),limited:false,
+        findings:[
+          {level:'HIGH',path:paths[1],line:14,removed:false,reason:'可能删除数据或字段，先验证备份恢复、旧版本兼容与回滚方案。'},
+          {level:'MEDIUM',path:paths[0],line:106,removed:true,reason:'接口映射有变动，核对请求方法、路径以及旧客户端兼容性。'}],
+        impact:{groups:[{module:'gateway',area:'API',paths:[paths[0]]},{module:'db',area:'DATABASE',paths:[paths[1]]}],
+          checks:['核对迁移后的数据。','回归接口的请求校验。'],references:[]}}
+      if(req.method()==='PUT')return route.fulfill({json:{version:2,completed:req.postDataJSON().completed}})
+      return route.fulfill({json:path==='reviews'&&req.method()==='GET'?[entry]:{entry,report,completed:[],version:1}})
+    }
     if (path === 'projects/p0/changes/merges/124')
       return route.fulfill({
         json: {
@@ -395,7 +407,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-170-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-180-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -419,6 +431,24 @@ try {
   await btn('预览并复核').waitFor()
   await checkWidths('diagnostics')
   await shot('Diagnostics')
+  await btn('代码审查').click()
+  await btn('开始审查').click()
+  await p.getByText('新 L14',{exact:true}).waitFor()
+  await checkWidths('code review')
+  await shot('Review')
+  await p.setViewportSize({width:390,height:860})
+  await shot('ReviewMobile')
+  await p.setViewportSize({width:1440,height:960})
+  await btn('影响范围').click()
+  await p.getByText(/gateway · 接口契约/).waitFor()
+  await checkWidths('change impact')
+  await btn('回归清单').click()
+  await p.getByText('核对迁移后的数据。').click()
+  await p.getByText('1 / 2',{exact:true}).waitFor()
+  await btn('导入差异').click()
+  await checkWidths('diff import')
+  await btn('取消').click()
+  await btn('构建诊断').click()
   await btn('预览并复核').click()
   assert.match(await p.getByLabel('发送资料').inputValue(), /RouteConfigTest/)
   await btn('取消').click()

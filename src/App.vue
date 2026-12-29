@@ -94,6 +94,7 @@ import ReleaseCenter from './components/ReleaseCenter.vue'
 import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
 import { useDevelopment, type Tab, type Build, type BuildView } from './development'
+import type { ReviewTarget } from './reviews'
 import Projects from './components/Projects.vue'
 import Reports from './components/Reports.vue'
 import Environments from './components/Environments.vue'
@@ -108,6 +109,11 @@ async function logout() {
 }
 const JenkinsCenter = defineAsyncComponent(() => import('./components/JenkinsCenter.vue'))
 const Diagnostics = defineAsyncComponent(() => import('./components/Diagnostics.vue'))
+const reviewTarget = ref<ReviewTarget>()
+function openReview(input: ReviewTarget) {
+  go('diagnostics')
+  reviewTarget.value = input
+}
 const diagnosticTarget = ref<
   { runId: string } | { projectId: string; revision: number; number: number }
 >()
@@ -425,6 +431,7 @@ function go(key: Page) {
     !confirm('离开页面会断开当前 SSH 连接，继续吗？')
   )
     return
+  reviewTarget.value = undefined
   diagnosticTarget.value = undefined
   jenkinsTarget.value = ''
   if (key !== 'reports') reportTarget.value = ''
@@ -700,6 +707,8 @@ async function applyBackup() {
           v-if="serverMode && page === 'diagnostics'"
           :dev="dev"
           :target="diagnosticTarget"
+          :review-target="reviewTarget"
+          @ask="askInsight('change', $event)"
           @projects="go('projects')"
           @jenkins="openJenkins('')"
         />
@@ -753,6 +762,7 @@ async function applyBackup() {
           @ask="askInsight('report', $event)"
         />
         <Projects
+          @review="openReview"
           @local="localReport"
           @jenkins="openJenkins"
           @ask="askInsight"

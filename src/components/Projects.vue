@@ -21,6 +21,7 @@ import Modal from './Modal.vue'
 import BuildTrend from './BuildTrend.vue'
 import ChangeDetails from './ChangeDetails.vue'
 import { faultContext } from '../insights'
+import type { ReviewTarget } from '../reviews'
 import type { Change } from '../development'
 
 import {
@@ -32,6 +33,7 @@ import {
   shortDate,
 } from '../development'
 const emit = defineEmits<{
+  review: [target: ReviewTarget]
   local: [build: Build]
   jenkins: [path: string]
   ask: [kind: 'change' | 'fault', text: string]
@@ -305,6 +307,7 @@ onBeforeUnmount(close)
       :change="inspecting"
       :project="project"
       @close="inspecting = undefined"
+      @report="emit('review', $event)"
       @ask="review"
     />
     <Modal

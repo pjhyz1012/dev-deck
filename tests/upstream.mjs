@@ -67,11 +67,17 @@ createServer(async (req, res) => {
       diffs: [{ new_path: 'fixture.sql', new_file: true }],
     })
   }
+  const reviewSha = 'abc123' + 'b'.repeat(34)
+  if (path === '/api/v4/projects/42/repository/commits/abc123')
+    return json({id:reviewSha,title:'fix workflow',author_name:'test'})
+  if (path === '/api/v4/projects/42/merge_requests/11')
+    return json({iid:11,sha:reviewSha,title:'review workspace',author:{name:'test'},head_pipeline:{sha:reviewSha,status:'success'}})
   if (path === '/job/team/job/sample/6/api/json' && req.method === 'GET')
     return json({ number: 6, result: 'SUCCESS', building: false, timestamp: 1700000000000 })
   if (
     [
       '/api/v4/projects/42/repository/commits/abc123/diff',
+      '/api/v4/projects/42/repository/commits/'+reviewSha+'/diff',
       '/api/v4/projects/42/merge_requests/11/diffs',
     ].includes(path)
   ) {
@@ -79,7 +85,7 @@ createServer(async (req, res) => {
       {
         new_path: 'schema.sql',
         new_file: true,
-        diff: '@@ -0,0 +1,2 @@\n+fixture-secret-line\n+example',
+        diff: '@@ -0,0 +1,2 @@\n+fixture-secret-line\n+ALTER TABLE sample DROP COLUMN fixture_private;',
       },
     ])
   }

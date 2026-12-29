@@ -2,6 +2,17 @@ import assert from 'node:assert/strict'
 import ssh2 from 'ssh2'
 
 export async function checkTerminal(page, btn, label) {
+  let sent = 0,
+    received = 0
+  page.on('websocket', (ws) => {
+    if (!ws.url().endsWith('/api/ssh/terminal')) return
+    ws.on('framesent', ({ payload }) => {
+      if (typeof payload === 'string' && JSON.parse(payload).type === 'input') sent++
+    })
+    ws.on('framereceived', ({ payload }) => {
+      if (Buffer.isBuffer(payload)) received += payload.length
+    })
+  })
   const check = page.getByLabel('已通过可信渠道核对主机指纹')
   await btn('SSH 终端').click()
   await btn('添加主机').click()
@@ -57,8 +68,27 @@ export async function checkTerminal(page, btn, label) {
       .locator('.xterm-rows')
       .getByText(/DevDeck test session/)
       .waitFor()
-    await page.keyboard.type('roundtrip')
-    await page.locator('.xterm-rows').getByText('roundtrip', { exact: false }).waitFor()
+    await page.locator('.xterm-screen').click()
+    assert(await page.locator('.xterm-helper-textarea').evaluate((el) => document.activeElement === el))
+    sent = 0
+    received = 0
+    await page.keyboard.type('roundtrip', { delay: 30 })
+    try {
+      await page.waitForFunction(() =>
+        document.querySelector('.xterm-rows')?.textContent.includes('roundtrip'),
+      )
+      console.log('Verified terminal echo', method, sent, received)
+    } catch (e) {
+      console.log(
+        'Echo failed',
+        method,
+        sent,
+        received,
+        await page.locator('.ssh + [role=alert]').allTextContents(),
+        await page.locator('.xterm-rows').evaluateAll((els) => els.map((el) => el.textContent.length)),
+      )
+      throw e
+    }
     await btn('放大终端').click()
     await btn('还原终端').click()
     await btn('断开').click()

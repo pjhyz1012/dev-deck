@@ -225,7 +225,9 @@ async function connect() {
         window.clearTimeout(timer)
         state.value = 'online'
         ws.send(JSON.stringify({ type: 'resize', cols: term!.cols, rows: term!.rows }))
-        term!.focus()
+        void nextTick(() => {
+          if (run === attempt) term?.focus()
+        })
       } else if (data instanceof ArrayBuffer) term!.write(new Uint8Array(data))
     }
     ws.onclose = (e) => {
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
           </template>
         </div>
       </header>
-      <div class="screen" @keydown.stop>
+      <div class="screen" @keydown.stop @click="term?.focus()">
         <div v-if="active" class="terminal" ref="mount"></div>
         <div v-if="state !== 'online'" class="intro">
           <div class="glyph"><SquareTerminal /></div>

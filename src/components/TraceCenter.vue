@@ -206,7 +206,7 @@ function openImport() {
 <template>
   <section class="stack research">
     <div class="panel stack">
-      <div class="row wrap">
+      <div class="row wrap trace-heading">
         <div class="grow">
           <h2 class="row"><Route /> SkyWalking 链路诊断</h2>
           <small>按 Trace ID 查询，或导入单条链路的 JSON 响应。</small>
@@ -258,7 +258,7 @@ function openImport() {
     <div class="columns">
       <article class="panel stack">
         <template v-if="entry && report && summary && result">
-          <div class="row wrap">
+          <div class="row wrap trace-heading">
             <div class="grow">
               <small>{{ entry.name }} · {{ shortDate(entry.at) }} 生成</small>
               <h2>{{ entry.traceId }}</h2>
@@ -488,6 +488,19 @@ function openImport() {
 @media (max-width: 690px) {
   .trace-picker {
     grid-template-columns: 100%;
+  }
+}
+@container (max-width:540px) {
+  .trace-heading > .grow {
+    flex: 1 0 100%;
+  }
+  .trace-heading > button:not(.icon) {
+    flex: 1 0 auto;
+    padding: 0 8px;
+    gap: 5px;
+  }
+  .trace-heading {
+    gap: 7px;
   }
 }
 @container (max-width:490px) {

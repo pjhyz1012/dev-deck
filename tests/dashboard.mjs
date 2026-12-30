@@ -470,6 +470,12 @@ try {
   await btn('查看节点 3').waitFor()
   await checkWidths('traces')
   await shot('Traces')
+  await p.setViewportSize({width:390,height:850})
+  for (const title of await p.locator('.trace-heading > .grow').all()) {
+    assert.ok((await title.boundingBox()).width>280, 'trace heading must keep its own row')
+  }
+  await shot('TracesMobile')
+  await p.setViewportSize({width:1440,height:960})
   await btn('编辑连接').click()
   await checkWidths('trace connection')
   await btn('关闭').click()

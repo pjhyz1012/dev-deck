@@ -24,12 +24,13 @@ class SkyWalking {
           queryTrace(traceId: $traceId) {
             spans {
               traceId segmentId spanId parentSpanId refs { traceId parentSegmentId parentSpanId }
-              serviceCode startTime endTime endpointName type layer isError
+              serviceCode serviceInstanceName startTime endTime endpointName type layer isError
             }
           }
         }
         """;
     private final Projects projects;
+    private final WorkspaceController workspace;
     private final Remote remote;
     private final OpsStore secrets;
     private final JdbcTemplate db;
@@ -38,9 +39,10 @@ class SkyWalking {
     private final String owner;
     private final Semaphore slots=new Semaphore(2);
 
-    SkyWalking(Projects projects,Remote remote,OpsStore secrets,JdbcTemplate db,TransactionTemplate tx,
+    SkyWalking(Projects projects,WorkspaceController workspace,Remote remote,OpsStore secrets,JdbcTemplate db,TransactionTemplate tx,
                ObjectMapper json,@Value("${deck.user}") String owner) {
         this.projects=projects;
+        this.workspace=workspace;
         this.remote=remote;
         this.secrets=secrets;
         this.db=db;
@@ -55,7 +57,7 @@ class SkyWalking {
     record Row(Source source,String encrypted) {}
     record Update(String id,String revision,String projectId,String environment,String url,List<String> services,String token,boolean anonymous) {}
     record Client(Source source,String token) {}
-    record Query(String sourceId,String revision,String traceId) {}
+    record Query(String sourceId,String revision,String traceId,boolean logs,int baselineDays) {}
     record Entry(String id,long at,String traceId,String name,boolean imported,long elapsed,int errors) {}
     record Report(Entry entry,TraceAnalysis.Summary summary) {}
 
@@ -146,7 +148,7 @@ class SkyWalking {
     Report query(Principal actor,@RequestBody Query request) throws IOException {
         authorize(actor);
         var trace=request.traceId;
-        if(trace==null || !TraceAnalysis.ID.matcher(trace).matches())throw new ResponseStatusException(BAD_REQUEST);
+        if(trace==null || !TraceAnalysis.ID.matcher(trace).matches() || !Set.of(0,1,7).contains(request.baselineDays))throw new ResponseStatusException(BAD_REQUEST);
         if(!slots.tryAcquire())throw new ResponseStatusException(TOO_MANY_REQUESTS);
         try {
             var row=current(request.sourceId,request.revision,false);
@@ -155,8 +157,20 @@ class SkyWalking {
             String token=unlock(row);
             var data=fetch(new Client(s,token),trace);
             if(data.isNull())throw new ResponseStatusException(NOT_FOUND);
-            var summary=TraceAnalysis.normalize(data.path("spans"),trace,Set.copyOf(s.services),token);
-            return store(trace,project.name()+" · "+s.environment,s,summary);
+            var capture=TraceAnalysis.capture(data.path("spans"),trace,Set.copyOf(s.services),token);
+            TraceContext.Release release;
+            try {
+                release=TraceContext.release(workspace.read(actor).data(),s.projectId,s.environment,capture.summary());
+            } catch(Exception unavailable) {release=TraceContext.missing("FAILED");}
+            current(s.id,s.revision,false);
+            var gateway=remote.new Endpoint(s.url,s.hasToken?"Authorization":null,"Bearer "+token,6000,true);
+            var context=TraceContext.collect(capture,trace,request.logs,request.baselineDays,(query,vars)->{
+                var response=gateway.jsonRequest("",Map.of("query",query,"variables",vars));
+                if(!response.path("errors").isEmpty() || !response.path("data").isObject())
+                    throw new ResponseStatusException(BAD_GATEWAY);
+                return response.path("data");
+            },false,release);
+            return store(trace,project.name()+" · "+s.environment,s,capture.summary().with(context));
         } finally {slots.release();}
     }
     @PostMapping("/import")
@@ -175,7 +189,15 @@ class SkyWalking {
         String trace=spans.path(0).path("traceId").asText("");
         if(!spans.isArray() || !TraceAnalysis.ID.matcher(trace).matches())throw new ResponseStatusException(BAD_REQUEST);
         for(var span:spans)if(!trace.equals(span.path("traceId").asText("")))throw new ResponseStatusException(BAD_REQUEST);
-        return store(trace,"文件导入",null,TraceAnalysis.normalize(spans,trace,Set.of(),""));
+        var capture=TraceAnalysis.capture(spans,trace,Set.of(),"");
+        var extras=data.has("data")?data.path("data"):data;
+        var summary=capture.summary();
+        if(extras.has("queryLogs") || extras.has("currentTraffic")) {
+            var context=TraceContext.collect(capture,trace,extras.has("queryLogs"),extras.has("currentTraffic")?1:0,
+                (query,vars)->extras,true,TraceContext.missing("IMPORT"));
+            summary=summary.with(context);
+        }
+        return store(trace,"文件导入",null,summary);
     }
     private Report store(String trace,String name,Source source,TraceAnalysis.Summary summary) throws IOException {
         var e=new Entry(UUID.randomUUID().toString(),System.currentTimeMillis(),trace,name,source==null,summary.elapsed(),summary.errors());

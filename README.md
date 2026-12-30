@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v2.0.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v2.1.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -326,6 +326,28 @@ API_WRITE_BASES=https://test.example.internal/orders
 - 「AI 分析」生成可编辑草稿，最多引用 24 个节点，以编号替代服务名称，不附加 Trace ID、连接和绝对时间。操作路径可能仍含业务信息，请预览核对后再确认发送。「保存到知识库」保留排查证据和实际解决方案的填写位置。删除项目或连接不会删除历史报告，删除报告不会删除已保存的知识条目。
 - 升级前备份数据库。Flyway V13 创建 `trace_source` 和 `trace_report`，需要 CREATE、INDEX 和 REFERENCES 权限。原有端口、数据库配置和密钥可沿用。
 
+### 链路关联分析（v2.1）
+
+进入「AI 研发中心 → 链路诊断」，选择项目与环境，输入 Trace ID。新增信息和链路报告一起保存在原有 `trace_report` 表。v2.0 升级无需迁移数据库、安装 DevAgent 或修改环境变量。旧报告保留原状，重新查询会生成新报告。可以先导入[关联分析样例](docs/skywalking-context.json)，查看数据库超时、错误率和响应时间变化。
+
+**应用日志**
+
+- 默认勾选「关联应用日志」，复用当前连接及其只读令牌。需要 SkyWalking OAP 支持 `queryLogs` 且实际采集了日志。按异常服务优先查询最多 3 个可见服务，每个服务读取最新 60 条相关记录。只接受 Trace ID、服务、实例相同且在可见节点起止时间前后 30 秒内的记录。无实例标识时跳过。
+- 仅保留最多 12 条去重后的告警或异常线索，包括相对时间、级别、已识别的异常类和信号。点击可定位邻近节点。时间匹配不能证明某个节点产生了该日志。未匹配、未采集、授权失败、只覆盖部分服务时请结合原系统核对。不会保存原日志、标签或实例名。
+
+**接口性能基线**
+
+- 选择前一天同期（默认）、上周同期或不查询。使用首个可见入口的服务和原始接口名，跳过含查询参数、片段或无法识别的操作。按入口结束所在分钟向前取 15 个 UTC 分钟，与 24 小时或 7 天前相同分钟配对。入口所在分钟还未结束时请稍后重查。时间按浏览器本地时区显示。
+- 通过同一 GraphQL 接口读取 `endpoint_cpm`、`endpoint_sla`、`endpoint_percentile`。两边至少有 12 分钟可配对、各累计至少 20 个请求且请求量相差不超过两倍才判定。缺失与零请求分别处理。错误率按请求量加权，至少需要 12 个有效分钟，升高 1 个百分点即提示。
+- P95 和 P99 分别要求每个配对分钟两边至少有 20、100 个请求，至少 8 分钟有效。比较的是各分钟分位数的峰值，同时增长至少 50 ms 和 20% 才提示升高。指标来自整个接口，单条链路不能代表整体性能。日志和指标独立查询，一项不可用不影响其他结果。
+
+**发布追溯**
+
+- 从当前账号已保存的「发布管理」历史中匹配项目 ID、环境名和实际登记时间。环境名需与 DEV、TEST、UAT 或 PROD 对应，忽略大小写。显示截至链路结束时最近的发布、失败或回滚记录，排除未来事件和未执行的计划。构建号对应原计划。若调用期间版本发生变化，或同一时刻存在多条记录，页面将提示不确定。
+- 工作台会标出发布落在统计窗口内、窗口之间或之前。发布登记仅供交叉核对，不代表某台实例实际运行的版本。建议结合实例部署记录与代码变更确认原因。
+- 「AI 分析」只准备待确认的摘要，关联部分不附加版本名、构建号、日志正文或令牌。确认前请检查操作路径中的业务信息。「保存到知识库」会保留匹配到的计划版本与构建号。
+- 离线导入支持在同一 JSON 的 `data` 下附加 `queryLogs` 及前一天同期的 `currentTraffic`、`baselineTraffic`、`currentSuccess`、`baselineSuccess`、`currentLatency`、`baselineLatency`。仍限制为 1 MiB。导入不会发起网络查询，也不会自动绑定工作台项目或发布记录。
+
 ## AI 助手（服务端版，可选）
 
 默认关闭。在「AI 研发中心 → 模型设置」填入公司允许的 Chat Completions 兼容服务前缀、模型名称和密钥，或明确勾选无需密钥。测试连接只发送固定的测试消息。保存后立即对工作助手和诊断复核生效。在线地址限独立内网主机或部署时指定的完整前缀。换地址需重新输入密钥，建议用 HTTPS。密钥加密保存在数据库，沿用 `OPS_MASTER_KEY`，未设置时使用工作台登录密码。变更密钥或密码前请确认可重新录入凭证。
@@ -365,7 +387,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:2.0.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:2.1.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -431,7 +453,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:2.0.0
+docker save -o devdeck.tar devdeck:2.1.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

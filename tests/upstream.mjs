@@ -11,12 +11,40 @@ createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
     const { query, variables } = JSON.parse(body)
-    if (req.headers.authorization !== 'Bearer oap-test' || req.headers.cookie ||
-        !query.includes('queryTrace(traceId: $traceId)') || /tags|logs|mutation/.test(query)) return json({}, 403)
+    if (req.headers.authorization !== 'Bearer oap-test' || req.headers.cookie || /mutation/.test(query)) return json({},403)
+    if (query.includes('queryLogs(condition:')) {
+      const c=variables.condition
+      if(c.serviceId!=='Z2F0ZXdheQ==.1'||c.paging.pageSize!==60)return json({},403)
+      const traceId=c.relatedTrace.traceId
+      return json({data:{queryLogs:{logs:[{
+        traceId,serviceName:'gateway',serviceInstanceName:'node-a',timestamp:Date.now(),
+        content:'java.net.SocketTimeoutException: private-log',tags:[{key:'level',value:'ERROR'}]
+      }]}}})
+    }
+    if (query.includes('readMetricsValues')) {
+      if (variables.traffic.entity.serviceName!=='gateway'||variables.traffic.entity.endpointName!=='GET:/orders/{id}'||
+          variables.current.start!=='2026-11-18 0946'||variables.baseline.start!=='2026-11-11 0946')return json({},400)
+      const data={}
+      for (const period of ['current','baseline']) {
+        const today=period==='current'
+        const series=value=>({values:{values:Array.from({length:15},(_,i)=>({
+          id:(today?'20261118':'20261111')+(i===14?'1000':'09'+(46+i)),value,isEmptyValue:false
+        }))}})
+        data[period+'Traffic']=series(120)
+        data[period+'Success']=series(today?9600:9990)
+        data[period+'Latency']=[{label:'95',...series(today?748:173)},{label:'99',...series(today?860:212)}]
+      }
+      return json({data})
+    }
+    if (!query.includes('queryTrace(traceId: $traceId)') || /tags|logs/.test(query)) return json({},403)
     const traceId = variables.traceId
     if (traceId === 'devdeck-probe-00000000') return json({data:{queryTrace:null}})
+    if (traceId==='metric-case')return json({data:{queryTrace:{spans:[
+      {traceId,segmentId:'test',spanId:0,parentSpanId:-1,serviceCode:'gateway',serviceInstanceName:'node-a',
+       startTime:1794996000000,endTime:1794996000800,endpointName:'GET:/orders/{id}',type:'Entry',layer:'Http',isError:true}
+    ]}}})
     if (traceId !== 'devdeck.trace.1') return json({errors:[{message:'sensitive failure'}]})
-    const base = {traceId,segmentId:'seg',parentSpanId:-1,spanId:0,startTime:1700000000000,endTime:1700000000500,
+    const base = {traceId,segmentId:'seg',parentSpanId:-1,spanId:0,startTime:Date.now()-500,endTime:Date.now(),serviceInstanceName:"node-a",
       serviceCode:'gateway',type:'Entry',layer:'Http',isError:true,endpointName:'POST:/api/orders/123?token=private-demo'}
     return json({data:{queryTrace:{spans:[base,{...base,spanId:1,parentSpanId:0,type:'Exit',
       startTime:1700000000005,endTime:1700000000350,endpointName:'POST:/hidden',serviceCode:'excluded-service'}]}}})

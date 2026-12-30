@@ -159,7 +159,17 @@ try {
         {no:2,service:'esb-gateway',operation:'POST /orders',type:'Exit',layer:'Http',offset:66,duration:823,error:false,parents:[1]},
         {no:3,service:'order-service',operation:'POST /orders',type:'Entry',layer:'Http',offset:86,duration:787,error:true,parents:[2]},
         {no:4,service:'order-service',operation:'OrderMapper/find',type:'Exit',layer:'Database',offset:192,duration:602,error:false,parents:[3]}]
-      return route.fulfill({json:path==='traces'?[entry]:{entry,summary:{start:+time-942,elapsed:942,errors:2,services:2,warnings:[],spans}}})
+      const context={
+        logs:{status:'OK',queried:2,services:2,events:[{node:4,level:'ERROR',signal:'TIMEOUT',exception:'SQLTimeoutException',offset:765}]},
+        performance:{status:'ELEVATED',node:1,end:+time,baselineEnd:+time-86400000,partial:false,metrics:[
+          {key:'calls',current:2210,baseline:2040,pairs:15,elevated:false},
+          {key:'error',current:2.4,baseline:0.5,pairs:15,elevated:true},
+          {key:'p95',current:748,baseline:173,pairs:15,elevated:true},
+          {key:'p99',current:972,baseline:354,pairs:15,elevated:true}
+        ]},
+        release:{status:'done',at:+time-1800000,from:'v2.8.0',to:'v2.8.1',build:'248'}
+      }
+      return route.fulfill({json:path==='traces'?[entry]:{entry,summary:{start:+time-942,elapsed:942,errors:2,services:2,warnings:[],spans,context}}})
     }
     if (path.startsWith('reviews')) {
       const entry={id:'review1',kind:'merges',project:'企业服务总线 · API 网关',ref:'!124',sha:'3be74e392bda'+'a'.repeat(28),title:'优化网关路由的缓存更新',author:'Demo',pipeline:'success',files:2,findings:2,checks:2,at:+time}
@@ -430,7 +440,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-200-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-210-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -476,6 +486,11 @@ try {
   }
   await shot('TracesMobile')
   await p.setViewportSize({width:1440,height:960})
+  await p.getByText('748 ms',{exact:true}).waitFor()
+  await p.getByText(/计划 v2.8.0 → v2.8.1/).waitFor()
+  await p.locator('.event-link').click()
+  assert.equal(await btn('查看节点 4').getAttribute('aria-pressed'),'true')
+  await p.getByLabel('性能基线').selectOption('7')
   await btn('编辑连接').click()
   await checkWidths('trace connection')
   await btn('关闭').click()
@@ -485,7 +500,8 @@ try {
   await btn('上游 #2').click()
   await btn('下游 #3').waitFor()
   await btn('AI 分析').click()
-  assert.doesNotMatch(await p.getByLabel('参考资料',{exact:true}).inputValue(),/tr-1024|esb-gateway|order-service/)
+  assert.doesNotMatch(await p.getByLabel('参考资料',{exact:true}).inputValue(),/tr-1024|esb-gateway|order-service|v2.8.1/)
+  assert.match(await p.getByLabel('参考资料',{exact:true}).inputValue(),/SQLTimeoutException/)
   await btn('关闭').click()
   await btn('保存到知识库').click()
   assert.match(await p.getByLabel('资料正文').inputValue(),/order-service/)

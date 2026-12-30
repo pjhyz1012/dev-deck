@@ -1,0 +1,744 @@
+{
+  "data": {
+    "queryTrace": {
+      "spans": [
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "gateway",
+          "spanId": 0,
+          "parentSpanId": -1,
+          "serviceCode": "demo-gateway",
+          "startTime": 1798603200000,
+          "endTime": 1798603200942,
+          "endpointName": "POST:/api/orders/{id}",
+          "type": "Entry",
+          "layer": "Http",
+          "isError": true,
+          "serviceInstanceName": "demo-gateway-a"
+        },
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "gateway",
+          "spanId": 1,
+          "parentSpanId": 0,
+          "serviceCode": "demo-gateway",
+          "startTime": 1798603200066,
+          "endTime": 1798603200889,
+          "endpointName": "POST:/orders",
+          "type": "Exit",
+          "layer": "Http",
+          "isError": false,
+          "serviceInstanceName": "demo-gateway-a"
+        },
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "orders",
+          "spanId": 0,
+          "parentSpanId": -1,
+          "serviceCode": "demo-orders",
+          "startTime": 1798603200086,
+          "endTime": 1798603200873,
+          "endpointName": "POST:/orders",
+          "type": "Entry",
+          "layer": "Http",
+          "isError": true,
+          "refs": [
+            {
+              "traceId": "devdeck-sample.1",
+              "parentSegmentId": "gateway",
+              "parentSpanId": 1
+            }
+          ],
+          "serviceInstanceName": "demo-orders-a"
+        },
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "orders",
+          "spanId": 1,
+          "parentSpanId": 0,
+          "serviceCode": "demo-orders",
+          "startTime": 1798603200192,
+          "endTime": 1798603200794,
+          "endpointName": "OrderMapper/find",
+          "type": "Exit",
+          "layer": "Database",
+          "isError": true,
+          "serviceInstanceName": "demo-orders-a"
+        }
+      ]
+    },
+    "queryLogs": {
+      "logs": [
+        {
+          "serviceName": "demo-orders",
+          "serviceInstanceName": "demo-orders-a",
+          "traceId": "devdeck-sample.1",
+          "timestamp": 1798603200660,
+          "content": "java.sql.SQLTimeoutException: timed out",
+          "tags": [
+            {
+              "key": "level",
+              "value": "ERROR"
+            }
+          ]
+        }
+      ]
+    },
+    "currentTraffic": {
+      "values": {
+        "values": [
+          {
+            "id": "202612300346",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300347",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300348",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300349",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300350",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300351",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300352",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300353",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300354",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300355",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300356",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300357",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300358",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300359",
+            "value": 140,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300400",
+            "value": 140,
+            "isEmptyValue": false
+          }
+        ]
+      }
+    },
+    "currentSuccess": {
+      "values": {
+        "values": [
+          {
+            "id": "202612300346",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300347",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300348",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300349",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300350",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300351",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300352",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300353",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300354",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300355",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300356",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300357",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300358",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300359",
+            "value": 9760,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612300400",
+            "value": 9760,
+            "isEmptyValue": false
+          }
+        ]
+      }
+    },
+    "currentLatency": [
+      {
+        "label": "95",
+        "values": {
+          "values": [
+            {
+              "id": "202612300346",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300347",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300348",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300349",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300350",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300351",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300352",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300353",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300354",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300355",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300356",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300357",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300358",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300359",
+              "value": 748,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300400",
+              "value": 748,
+              "isEmptyValue": false
+            }
+          ]
+        }
+      },
+      {
+        "label": "99",
+        "values": {
+          "values": [
+            {
+              "id": "202612300346",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300347",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300348",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300349",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300350",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300351",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300352",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300353",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300354",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300355",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300356",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300357",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300358",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300359",
+              "value": 994,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612300400",
+              "value": 994,
+              "isEmptyValue": false
+            }
+          ]
+        }
+      }
+    ],
+    "baselineTraffic": {
+      "values": {
+        "values": [
+          {
+            "id": "202612290346",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290347",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290348",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290349",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290350",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290351",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290352",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290353",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290354",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290355",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290356",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290357",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290358",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290359",
+            "value": 132,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290400",
+            "value": 132,
+            "isEmptyValue": false
+          }
+        ]
+      }
+    },
+    "baselineSuccess": {
+      "values": {
+        "values": [
+          {
+            "id": "202612290346",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290347",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290348",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290349",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290350",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290351",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290352",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290353",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290354",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290355",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290356",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290357",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290358",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290359",
+            "value": 9950,
+            "isEmptyValue": false
+          },
+          {
+            "id": "202612290400",
+            "value": 9950,
+            "isEmptyValue": false
+          }
+        ]
+      }
+    },
+    "baselineLatency": [
+      {
+        "label": "95",
+        "values": {
+          "values": [
+            {
+              "id": "202612290346",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290347",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290348",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290349",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290350",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290351",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290352",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290353",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290354",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290355",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290356",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290357",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290358",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290359",
+              "value": 173,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290400",
+              "value": 173,
+              "isEmptyValue": false
+            }
+          ]
+        }
+      },
+      {
+        "label": "99",
+        "values": {
+          "values": [
+            {
+              "id": "202612290346",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290347",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290348",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290349",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290350",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290351",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290352",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290353",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290354",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290355",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290356",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290357",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290358",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290359",
+              "value": 237,
+              "isEmptyValue": false
+            },
+            {
+              "id": "202612290400",
+              "value": 237,
+              "isEmptyValue": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

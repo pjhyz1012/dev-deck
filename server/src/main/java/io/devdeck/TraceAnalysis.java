@@ -17,11 +17,16 @@ final class TraceAnalysis {
     private static final Set<String> LAYERS=Set.of("Database","RPCFramework","Http","MQ","Cache","FAAS","GenAI");
     private static final int LIMIT=160;
     record Key(String segment,int id) {}
-    record Row(Key key,String service,String operation,String type,String layer,Boolean error,
+    record Row(Key key,String service,String instance,String endpoint,String operation,String type,String layer,Boolean error,
                long start,Long end,List<Key> parents,boolean incomplete) {}
     record Span(int no,String service,String operation,String type,String layer,Boolean error,
                 long offset,Long duration,List<Integer> parents,boolean incomplete) {}
-    record Summary(long start,long elapsed,int services,int errors,List<Span> spans,List<String> warnings) {}
+    record Summary(long start,long elapsed,int services,int errors,List<Span> spans,List<String> warnings,TraceContext context) {
+        Summary with(TraceContext value) {return new Summary(start,elapsed,services,errors,spans,warnings,value);}
+    }
+    // Used only during the request. Raw endpoint and instance names must never enter a report.
+    record Observed(Span span,String instance,String endpoint) {}
+    record Capture(Summary summary,List<Observed> nodes) {}
 
     private static boolean unsafe(String text,String token) {
         return SENSITIVE.matcher(text).find() || (!token.isEmpty() && text.contains(token));
@@ -41,7 +46,7 @@ final class TraceAnalysis {
         if(RPC.matcher(value).matches())return value;
         return "未展示操作";
     }
-    private static long number(JsonNode n) {
+    static long number(JsonNode n) {
         if(n.isIntegralNumber() && n.canConvertToLong())return n.longValue();
         if(n.isTextual() && n.textValue().matches("-?\\d{1,15}"))return Long.parseLong(n.textValue());
         return Long.MIN_VALUE;
@@ -50,6 +55,9 @@ final class TraceAnalysis {
         return ID.matcher(segment).matches() && id>=0 && id<=Integer.MAX_VALUE ? new Key(segment,(int)id):null;
     }
     static Summary normalize(JsonNode input,String trace,Set<String> allowed,String token) {
+        return capture(input,trace,allowed,token).summary;
+    }
+    static Capture capture(JsonNode input,String trace,Set<String> allowed,String token) {
         if(!input.isArray())throw new ResponseStatusException(BAD_REQUEST);
         var rows=new HashMap<Key,Row>();
         var warnings=new LinkedHashSet<String>();
@@ -81,7 +89,12 @@ final class TraceAnalysis {
             }
             String type=raw.path("type").asText(""),layer=raw.path("layer").asText("");
             boolean timed=end>=start && end<=253402300799999L;
-            rows.put(id,new Row(id,service,operation(raw.path("endpointName").asText(""),token),
+            String instance=raw.path("serviceInstanceName").asText("");
+            if(instance.length()>160 || unsafe(instance,token))instance="";
+            String endpoint=raw.path("endpointName").asText("");
+            String visible=operation(endpoint,token);
+            if(visible.equals("未展示操作") || endpoint.contains("?") || endpoint.contains("#"))endpoint="";
+            rows.put(id,new Row(id,service,instance,endpoint,visible,
                 TYPES.contains(type)?type:"Unknown",LAYERS.contains(layer)?layer:"Unknown",
                 raw.path("isError").isBoolean()?raw.get("isError").booleanValue():null,
                 start,timed?end:null,List.copyOf(refs),incomplete));
@@ -93,6 +106,7 @@ final class TraceAnalysis {
         var positions=new HashMap<Key,Integer>();
         for(int i=0;i<sorted.size();i++)positions.put(sorted.get(i).key,i+1);
         var spans=new ArrayList<Span>();
+        var nodes=new ArrayList<Observed>();
         long start=sorted.getFirst().start,last=start;
         var services=new HashSet<String>();
         int errors=0;
@@ -111,7 +125,8 @@ final class TraceAnalysis {
             services.add(r.service);
             spans.add(new Span(positions.get(r.key),r.service,r.operation,r.type,r.layer,r.error,
                 r.start-start,r.end==null?null:r.end-r.start,parents,incomplete));
+            nodes.add(new Observed(spans.getLast(),r.instance,r.endpoint));
         }
-        return new Summary(start,last-start,services.size(),errors,spans,List.copyOf(warnings));
+        return new Capture(new Summary(start,last-start,services.size(),errors,spans,List.copyOf(warnings),null),nodes);
     }
 }

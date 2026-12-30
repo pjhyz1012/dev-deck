@@ -27,9 +27,12 @@ import {
   type Span,
 } from '../traces'
 import Modal from './Modal.vue'
+import TraceEvidence from './TraceEvidence.vue'
 import TraceSettings from './TraceSettings.vue'
 const props = defineProps<{ dev: Development; target?: TraceTarget }>()
 defineEmits<{ ask: [text: string]; capture: [report: TraceReport]; projects: [] }>()
+const withLogs = ref(true),
+  baselineDays = ref(1)
 const sources = ref<TraceSource[]>([]),
   sourceId = ref(''),
   trace = ref(props.target?.traceId || '')
@@ -86,6 +89,10 @@ function jump(no: number) {
   }
   selected.value = no
   reveal()
+}
+function jumpFromEvidence(no: number) {
+  jump(no)
+  void nextTick(() => waterfall.value?.querySelector<HTMLElement>('.span-row.selected')?.focus())
 }
 function show(data: TraceReport) {
   report.value = data
@@ -153,11 +160,18 @@ function query() {
   void work('正在查询 SkyWalking…', async () => {
     report.value = undefined
     show(
-      await api<TraceReport>('traces/query', 'POST', {
-        sourceId: s.id,
-        revision: s.revision,
-        traceId: trace.value.trim(),
-      }),
+      await api<TraceReport>(
+        'traces/query',
+        'POST',
+        {
+          sourceId: s.id,
+          revision: s.revision,
+          traceId: trace.value.trim(),
+          logs: withLogs.value,
+          baselineDays: baselineDays.value,
+        },
+        42000,
+      ),
     )
     await list()
   })
@@ -246,6 +260,19 @@ function openImport() {
       <small v-else-if="target"
         >已带入日志里的 Trace ID，请核对 {{ target.stage }} 环境的连接后再查询。</small
       >
+      <div class="row wrap extra-options" v-if="source">
+        <label class="check"
+          ><input type="checkbox" v-model="withLogs" :disabled="!!busy" />关联应用日志</label
+        >
+        <label class="row"
+          >性能基线<select v-model.number="baselineDays" :disabled="!!busy" aria-label="性能基线">
+            <option :value="1">前一天同期</option>
+            <option :value="7">上周同期</option>
+            <option :value="0">不查询</option>
+          </select></label
+        >
+        <small>自动匹配发布管理中的同环境记录</small>
+      </div>
       <small v-if="trace && !valid" class="red"
         >Trace ID 应以字母或数字开头，支持点、冒号、下划线和短横线，最多 128 字符。</small
       >
@@ -336,6 +363,16 @@ function openImport() {
             >起点 {{ new Date(summary.start).toLocaleString() }} ·
             耗时包含子调用，重叠时间不可相加。分析结果需结合实际日志核实。</small
           >
+          <TraceEvidence
+            v-if="summary.context"
+            :key="entry.id"
+            :context="summary.context"
+            :start="summary.start"
+            @jump="jumpFromEvidence"
+          />
+          <small v-else-if="!entry.imported"
+            >此报告生成时未采集关联信息，重新查询可获取日志、性能基线和发布记录。</small
+          >
         </template>
         <div v-else class="welcome">
           <Route />
@@ -380,7 +417,10 @@ function openImport() {
       @saved="refresh"
     />
     <Modal v-if="importing" title="导入链路" @close="!busy && closeImport()">
-      <p>选择或粘贴 SkyWalking 的 JSON 响应，需包含 data.queryTrace.spans 或 spans，最大 1 MiB。</p>
+      <p>
+        选择或粘贴 SkyWalking 的 JSON 响应，需包含 data.queryTrace.spans 或 spans，最大 1
+        MiB。可一并导入同一响应中的 queryLogs 和前一天同期的接口指标。
+      </p>
       <label
         >选择文件<input
           type="file"
@@ -400,6 +440,21 @@ function openImport() {
 </template>
 <style scoped src="../research.css"></style>
 <style scoped>
+.extra-options {
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+.extra-options label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.extra-options select {
+  width: auto;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
 .trace-picker {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
 }

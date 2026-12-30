@@ -1,6 +1,6 @@
 services:
   devdeck:
-    image: devdeck:2.0.0
+    image: devdeck:2.1.0
     build: .
     ports:
       - "${DEVDECK_BIND:-127.0.0.1}:${DEVDECK_PORT:-8080}:80"

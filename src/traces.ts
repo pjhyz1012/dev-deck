@@ -1,3 +1,4 @@
+import { contextText, type TraceContext } from './traceContext.ts'
 export type TraceTarget = { project: string; stage: string; traceId: string }
 export type TraceSource = {
   id: string
@@ -38,6 +39,7 @@ export type TraceReport = {
     services: number
     spans: Span[]
     warnings: string[]
+    context?: TraceContext | null
   }
 }
 
@@ -94,13 +96,20 @@ export function evidence(r: TraceReport, anonymous = true) {
   const { spans, elapsed, errors, warnings } = r.summary
   const { focus, slow, notes } = findings(r)
   const names = [...new Set(spans.map((s) => s.service))]
-  const chosen = [...new Set([focus, slow, ...spans.filter((s) => s.error), ...spans])]
+  const context = r.summary.context
+  const linked = context
+    ? [context.performance.node, ...context.logs.events.map((e) => e.node)].map((n) =>
+        spans.find((s) => s.no === n),
+      )
+    : []
+  const chosen = [...new Set([focus, slow, ...linked, ...spans.filter((s) => s.error), ...spans])]
     .filter((s): s is Span => !!s)
     .slice(0, 24)
     .sort((a, b) => a.no - b.no)
   return [
     '可见范围 ' + ms(elapsed) + ' · ' + spans.length + ' 个节点 · ' + errors + ' 个异常',
     ...warnings,
+    ...(context ? contextText(context, r.summary.start, anonymous) : []),
     ...(anonymous ? [] : notes),
     chosen.length < spans.length ? '仅列出部分节点，优先展示异常和长耗时调用。' : '',
     ...chosen.map((s) =>

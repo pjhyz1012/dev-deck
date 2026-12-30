@@ -49,6 +49,7 @@ COOKIE_SECURE=false
 
 - `DB_URL` 必须是容器能访问的地址。数据库在同一宿主机时，请使用可达的内网域名，容器中的 `127.0.0.1` 指向容器自身。若 MySQL 仅监听宿主机回环地址，请先与 DBA 确认受限的接入方式。
 - 默认要求 Java 信任数据库证书并校验主机名。使用企业 CA 时，请使用已导入 CA 的内部 Java 21 镜像，或按下方配置 JDBC 专用信任库。不要为了消除证书错误关闭校验。
+- v2.2 新增「AI 研发中心 → 诊断中心」。升级前备份专用库、旧 JAR 和配置，保留现有 .env、端口及 MySQL 服务。首次启动 Flyway V14 需要 CREATE、INDEX、REFERENCES 权限，随后分批补录历史摘要。报告较多时请等服务健康检查通过。参见[使用说明](https://github.com/pjhyz1012/dev-deck/blob/main/README.md#统一诊断中心服务端版-v22)。
 - v2.1 在链路诊断中加入应用日志、接口性能基线和发布追溯。由 v2.0 升级无需新增数据库表或修改配置。在线查询默认读取应用日志和前一天同期指标，可在查询前调整。参见[使用说明](https://github.com/pjhyz1012/dev-deck/blob/main/README.md#链路关联分析v21)和[导入样例](https://github.com/pjhyz1012/dev-deck/blob/main/docs/skywalking-context.json)。
 - v2.0 可在「AI 研发中心 → 链路诊断」在线配置 SkyWalking 连接或导入单条链路，无需额外部署 DevAgent。升级前备份数据库，首次启动 Flyway V13 需 CREATE、INDEX、REFERENCES 权限。保留现有端口、MySQL 和密钥配置。参见 [使用说明](https://github.com/pjhyz1012/dev-deck/blob/main/README.md#skywalking-链路诊断服务端版-v20) 和 [示例文件](https://github.com/pjhyz1012/dev-deck/blob/main/docs/skywalking-trace.json)。
 - v1.9 起可在「AI 研发中心 → 构建诊断 → 自动诊断」按项目开启 Jenkins 失败诊断。默认关闭，沿用消息中心的检查周期。升级前备份数据库，首次启动 Flyway V12 需 CREATE、ALTER、INDEX 和 REFERENCES 权限。原端口和数据库配置不变。[自动诊断说明](https://github.com/pjhyz1012/dev-deck/blob/main/README.md#自动诊断相似故障和知识库v19)

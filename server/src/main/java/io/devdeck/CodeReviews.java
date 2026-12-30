@@ -15,13 +15,15 @@ import static org.springframework.http.HttpStatus.*;
 class CodeReviews {
     private final Projects projects;
     private final Remote remote;
+    private final DiagnosticCatalog catalog;
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final SecretRedactor redactor;
     private final Models models;
     private final Semaphore slots=new Semaphore(2);
 
-    CodeReviews(Projects projects,Remote remote,JdbcTemplate db,ObjectMapper json,SecretRedactor redactor,Models models) {
+    CodeReviews(DiagnosticCatalog catalog,Projects projects,Remote remote,JdbcTemplate db,ObjectMapper json,SecretRedactor redactor,Models models) {
+        this.catalog=catalog;
         this.projects=projects;
         this.remote=remote;
         this.db=db;
@@ -116,7 +118,7 @@ class CodeReviews {
                 report.findings(),report.findingsLimited(),report.impact());
             var entry=new Entry(UUID.randomUUID().toString(),System.currentTimeMillis(),name,input.kind,ref,head,
                 title,author,pipeline,report.files().size(),report.findings().size(),report.impact().checks().size());
-            db.update("INSERT INTO code_review(id,owner_id,created_at,source_json,report_json,completed_json,version_no) VALUES(?,?,?,?,?,'[]',1)",
+            catalog.insert("review",entry.id,"INSERT INTO code_review(id,owner_id,created_at,source_json,report_json,completed_json,version_no) VALUES(?,?,?,?,?,'[]',1)",
                 entry.id,actor.getName(),entry.at,json.writeValueAsString(entry),json.writeValueAsString(report));
             return new Review(entry,report,new int[0],1);
         } finally {slots.release();}

@@ -20,11 +20,13 @@ class BuildDiagnostics {
     private final Assistant assistant;
     private final Models models;
     private final ObjectMapper json;
+    private final DiagnosticCatalog catalog;
     private final JdbcTemplate db;
     private final Semaphore slots=new Semaphore(2);
 
-    BuildDiagnostics(Projects projects,JenkinsAccess access,JenkinsController runs,SecretRedactor redactor,
+    BuildDiagnostics(DiagnosticCatalog catalog,Projects projects,JenkinsAccess access,JenkinsController runs,SecretRedactor redactor,
                      Assistant assistant,Models models,ObjectMapper json,JdbcTemplate db) {
+        this.catalog=catalog;
         this.projects=projects;
         this.access=access;
         this.runs=runs;
@@ -54,7 +56,7 @@ class BuildDiagnostics {
 
     void store(String owner,String connection,Report report) throws JsonProcessingException {
         var e=report.entry;
-        db.update("INSERT INTO diagnostic_report(id,owner_id,created_at,job_path,build_no,category,report_json,automatic,connection_id) VALUES(?,?,?,?,?,?,?,?,?)",
+        catalog.insert("build",e.id,"INSERT INTO diagnostic_report(id,owner_id,created_at,job_path,build_no,category,report_json,automatic,connection_id) VALUES(?,?,?,?,?,?,?,?,?)",
             e.id,owner,e.at,e.job,e.number,e.category,json.writeValueAsString(report.analysis),e.automatic,connection);
     }
 

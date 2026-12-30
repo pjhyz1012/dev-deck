@@ -29,7 +29,7 @@ import {
 import Modal from './Modal.vue'
 import TraceEvidence from './TraceEvidence.vue'
 import TraceSettings from './TraceSettings.vue'
-const props = defineProps<{ dev: Development; target?: TraceTarget }>()
+const props = defineProps<{ dev: Development; target?: TraceTarget; initialId?: string }>()
 defineEmits<{ ask: [text: string]; capture: [report: TraceReport]; projects: [] }>()
 const withLogs = ref(true),
   baselineDays = ref(1)
@@ -137,7 +137,7 @@ async function list(start = 0): Promise<void> {
   history.value = items
   offset.value = start
 }
-function refresh(preferred?: TraceSource) {
+function refresh(preferred?: TraceSource, initialId?: string) {
   editing.value = false
   void work('读取连接和历史…', async () => {
     sources.value = await api('traces/sources')
@@ -150,8 +150,8 @@ function refresh(preferred?: TraceSource) {
         : options[0] || sources.value[0])
     sourceId.value = pick?.id || ''
     await list()
-    if (!props.target && !report.value && history.value.length)
-      show(await api<TraceReport>('traces/' + history.value[0].id))
+    const id = initialId || (!props.target && !report.value && history.value[0]?.id)
+    if (id) show(await api<TraceReport>('traces/' + id))
   })
 }
 function query() {
@@ -211,7 +211,8 @@ function remove() {
     await list(offset.value)
   })
 }
-onMounted(() => refresh())
+defineExpose({ busy, open })
+onMounted(() => refresh(undefined, props.initialId))
 function openImport() {
   error.value = ''
   importing.value = true

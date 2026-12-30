@@ -26,7 +26,7 @@ import {
   type ReviewTarget,
 } from '../reviews'
 import Modal from './Modal.vue'
-const props = defineProps<{ dev: Development; target?: ReviewTarget }>()
+const props = defineProps<{ dev: Development; target?: ReviewTarget; initialId?: string }>()
 defineEmits<{ projects: []; ask: [text: string] }>()
 const kind = ref<GitKind>(props.target?.kind || 'merges')
 const source = ref(props.target?.kind === 'merges' ? '!' + props.target.ref : props.target?.ref || '')
@@ -173,6 +173,13 @@ async function readFile(event: Event) {
     patch.value = text
   })
 }
+function read(id: string) {
+  void work('读取审查报告…', async () => {
+    current.value = undefined
+    await open(id)
+  })
+}
+defineExpose({ busy, read })
 onMounted(async () => {
   if (props.target) {
     await work('读取历史…', () => list())
@@ -180,7 +187,8 @@ onMounted(async () => {
   } else
     await work('读取历史…', async () => {
       await list()
-      if (entryList.value.length) await open(entryList.value[0].id)
+      const id = props.initialId || entryList.value[0]?.id
+      if (id) await open(id)
     })
 })
 </script>

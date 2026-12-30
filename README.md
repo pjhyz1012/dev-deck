@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v2.1.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v2.2.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -348,6 +348,17 @@ API_WRITE_BASES=https://test.example.internal/orders
 - 「AI 分析」只准备待确认的摘要，关联部分不附加版本名、构建号、日志正文或令牌。确认前请检查操作路径中的业务信息。「保存到知识库」会保留匹配到的计划版本与构建号。
 - 离线导入支持在同一 JSON 的 `data` 下附加 `queryLogs` 及前一天同期的 `currentTraffic`、`baselineTraffic`、`currentSuccess`、`baselineSuccess`、`currentLatency`、`baselineLatency`。仍限制为 1 MiB。导入不会发起网络查询，也不会自动绑定工作台项目或发布记录。
 
+## 统一诊断中心（服务端版 v2.2）
+
+进入「AI 研发中心 → 诊断中心」。这里读取工作台已保存的 Jenkins 构建诊断、GitLab 代码审查和 SkyWalking 链路报告，也包含手动导入的差异和链路。检索、统计和相似问题匹配都在工作台内完成，无需启用模型或重新访问上游。
+
+1. 在「诊断历史」按任务和构建号、审查文件、服务、Trace ID、异常线索或案例文字检索，支持筛选来源、最近 7 / 30 / 90 天和仅需关注。各来源统计覆盖筛选后的所有页，每页 12 条。构建失败或不稳定、代码审查有发现、链路存在异常节点或性能指标升高会标记为需关注。
+2. 选择一条记录可打开原报告。相似问题按共同异常、构建分类、审查规则或异常节点匹配，优先展示已记录处理经验的案例，每组按共同线索数、时间排序，合计最多 5 条。相同线索可能有不同原因，请结合原报告核实。
+3. 点击「记录案例」填写标题、故障原因、处理步骤和验证结果。每份报告可关联一个案例，保存前请自行去除敏感信息。案例按最后更新时间筛选，多个页面同时编辑时，旧版本无法覆盖新内容。
+4. 删除报告时同步移除检索摘要，手工案例及分类线索单独保留，可在「故障案例库」继续编辑或删除。删除案例不影响原报告。需要清理两者时应分别删除。
+
+从 v2.1 升级前请备份专用数据库。Flyway V14 需要在工作台库中建表、创建索引和外键。首次启动会分批补录旧报告摘要，历史较多时启动可能变慢，中断后可从缺失记录继续。索引只保存有限长度的摘要和检索词，不复制完整日志、代码差异或模型回复。
+
 ## AI 助手（服务端版，可选）
 
 默认关闭。在「AI 研发中心 → 模型设置」填入公司允许的 Chat Completions 兼容服务前缀、模型名称和密钥，或明确勾选无需密钥。测试连接只发送固定的测试消息。保存后立即对工作助手和诊断复核生效。在线地址限独立内网主机或部署时指定的完整前缀。换地址需重新输入密钥，建议用 HTTPS。密钥加密保存在数据库，沿用 `OPS_MASTER_KEY`，未设置时使用工作台登录密码。变更密钥或密码前请确认可重新录入凭证。
@@ -387,7 +398,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:2.1.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:2.2.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -453,7 +464,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:2.1.0
+docker save -o devdeck.tar devdeck:2.2.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

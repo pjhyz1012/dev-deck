@@ -2,6 +2,7 @@
 import { computed, ref, onMounted, watch } from 'vue'
 import {
   Settings2,
+  LayoutList,
   Stethoscope,
   GitPullRequest,
   Route,
@@ -17,6 +18,7 @@ import { api, ApiError } from '../api'
 import { duration, shortDate, statuses, type Development } from '../development'
 import { preview, type Report, type Entry, type ModelSettings, type Source } from '../diagnostics'
 import type { ReviewTarget } from '../reviews'
+import DiagnosticCenter from './DiagnosticCenter.vue'
 import TraceCenter from './TraceCenter.vue'
 import type { TraceTarget, TraceReport } from '../traces'
 import CodeReviews from './CodeReviews.vue'
@@ -39,11 +41,39 @@ defineEmits<{
   projects: []
   jenkins: []
 }>()
+const center = ref(false)
+const reviewView = ref<InstanceType<typeof CodeReviews>>()
+const traceView = ref<InstanceType<typeof TraceCenter>>()
+const initialTrace = ref('')
+const initialReview = ref('')
+function goReport(origin: string, id: string) {
+  window.scrollTo(0, 0)
+  if (origin === 'trace') {
+    if (traceView.value) traceView.value.open(id)
+    else initialTrace.value = id
+    openTraces()
+  } else if (origin === 'review') {
+    if (reviewView.value) reviewView.value.read(id)
+    else initialReview.value = id
+    switchMode(true)
+  } else {
+    switchMode(false)
+    void work('读取报告…', async () => {
+      report.value = undefined
+      await open(id)
+    })
+  }
+}
+function openCenter() {
+  code.value = trace.value = false
+  center.value = true
+}
 const trace = ref(!!props.traceTarget)
 const traceVisited = ref(trace.value)
 const code = ref(!!props.reviewTarget)
 const visited = ref(code.value)
 function switchMode(next: boolean) {
+  center.value = false
   trace.value = false
   code.value = next
   if (next) visited.value = true
@@ -173,6 +203,7 @@ onMounted(() => {
     })
 })
 function openTraces() {
+  center.value = false
   code.value = false
   traceVisited.value = true
   trace.value = true
@@ -184,8 +215,8 @@ function openTraces() {
       <div class="row wrap">
         <div class="tabs">
           <button
-            :class="{ selected: !code && !trace }"
-            :aria-pressed="!code && !trace"
+            :class="{ selected: !code && !trace && !center }"
+            :aria-pressed="!code && !trace && !center"
             @click="switchMode(false)"
           >
             <Stethoscope />构建诊断
@@ -195,6 +226,9 @@ function openTraces() {
           </button>
           <button :class="{ selected: trace }" :aria-pressed="trace" @click="openTraces">
             <Route />链路诊断
+          </button>
+          <button :class="{ selected: center }" :aria-pressed="center" @click="openCenter">
+            <LayoutList />诊断中心
           </button>
         </div>
         <i />
@@ -212,7 +246,14 @@ function openTraces() {
       </div>
       <p class="red" v-if="modelError">{{ modelError }}</p>
     </div>
+    <DiagnosticCenter
+      :active="center"
+      :pending="!!(busy || reviewView?.busy || traceView?.busy)"
+      @open="goReport"
+    />
     <TraceCenter
+      ref="traceView"
+      :initial-id="initialTrace"
       v-if="traceVisited"
       v-show="trace"
       :dev="dev"
@@ -222,6 +263,8 @@ function openTraces() {
       @projects="$emit('projects')"
     />
     <CodeReviews
+      ref="reviewView"
+      :initial-id="initialReview"
       v-if="visited"
       v-show="code"
       :dev="dev"
@@ -229,7 +272,7 @@ function openTraces() {
       @ask="$emit('ask', $event)"
       @projects="$emit('projects')"
     />
-    <div v-show="!code && !trace" class="stack">
+    <div v-show="!code && !trace && !center" class="stack">
       <div class="panel">
         <div class="row wrap">
           <div class="grow">
@@ -437,6 +480,17 @@ function openTraces() {
   }
   .research-nav.panel {
     padding: 8px;
+  }
+}
+@container (max-width: 570px) {
+  .research-nav .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: 1;
+  }
+  .research-nav .models span,
+  .research-nav i {
+    display: none;
   }
 }
 @media (max-width: 520px) {

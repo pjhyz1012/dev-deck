@@ -399,6 +399,15 @@ try {
       }
       return route.fulfill({json:{connection:'v1',interval:120,watches}})
     }
+    if (path.startsWith('center/')) {
+      const row = {origin:'build',id:'d1',at:+time,headline:'esb/api-gateway #248',detail:'自动化测试失败',attention:true,tags:['自动化测试失败'],notes:null}
+      const saved = {...row,id:'d2',at:+time-3600000,headline:'esb/api-gateway #240',notes:{
+        title:'路由配置更新后集成测试返回 404',cause:'测试夹具引用了旧路径',solution:'同步更新路由和测试请求路径。',verification:'网关集成测试通过。',revision:'rev',savedAt:+time-300000}}
+      const items=[row,{...row,origin:'trace',id:'report1',headline:'API 网关 · tr-1024',detail:'942 ms · 2 个异常节点',tags:['超时']},
+        {...row,origin:'review',id:'review1',headline:'企业服务总线 · API 网关 !124',detail:'2 个文件 · 2 条发现',tags:['接口映射有变动']},saved]
+      if (path==='center/search') return route.fulfill({json:{page:1,stats:{total:4,build:2,trace:1,review:1,cases:1,attention:4},items}})
+      return route.fulfill({json:path==='center/build/d1/similar'?[{item:saved,reasons:row.tags}]:[]})
+    }
     const past={...entry,id:'d2',number:240,automatic:true,at:+time-3600000}
     const data = {
       'diagnostics/d1/similar':[{entry:past,sameJob:true,sameEvidence:true}],
@@ -440,7 +449,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-210-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-220-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -472,6 +481,23 @@ try {
   await btn('返回当前报告').click()
   await checkWidths('diagnostics')
   await shot('Diagnostics')
+  await btn('诊断中心').click()
+  await p.getByText('查看处理经验',{exact:true}).click()
+  await p.getByText('网关集成测试通过。',{exact:true}).waitFor()
+  await checkWidths('diagnostic center')
+  assert.equal(await btn('返回列表').isVisible(),false)
+  await shot('Center')
+  await btn('记录案例').click()
+  await checkWidths('case editor')
+  await btn('取消').click()
+  await p.setViewportSize({width:320,height:800})
+  await p.getByRole('button',{name:/API 网关 · tr-1024/}).click()
+  await shot('CenterMobile')
+  await btn('返回列表').click()
+  await p.setViewportSize({width:1440,height:960})
+  await btn('打开原报告').click()
+  await p.getByRole('heading',{name:'tr-1024'}).waitFor()
+  await btn('构建诊断').click()
   await btn('保存到知识库').click()
   assert.match(await p.getByLabel('资料正文').inputValue(), /RouteConfigTest/)
   await btn('取消').click()

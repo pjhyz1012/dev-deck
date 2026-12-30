@@ -33,14 +33,16 @@ class SkyWalking {
     private final WorkspaceController workspace;
     private final Remote remote;
     private final OpsStore secrets;
+    private final DiagnosticCatalog catalog;
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final String owner;
     private final Semaphore slots=new Semaphore(2);
 
-    SkyWalking(Projects projects,WorkspaceController workspace,Remote remote,OpsStore secrets,JdbcTemplate db,TransactionTemplate tx,
+    SkyWalking(DiagnosticCatalog catalog,Projects projects,WorkspaceController workspace,Remote remote,OpsStore secrets,JdbcTemplate db,TransactionTemplate tx,
                ObjectMapper json,@Value("${deck.user}") String owner) {
+        this.catalog=catalog;
         this.projects=projects;
         this.workspace=workspace;
         this.remote=remote;
@@ -204,7 +206,7 @@ class SkyWalking {
         String payload=json.writeValueAsString(summary);
         tx.executeWithoutResult(status->{
             if(source!=null)current(source.id,source.revision,true);
-            db.update("""
+            catalog.insert("trace",e.id,"""
                 INSERT INTO trace_report (id,owner_id,created_at,trace_id,source_name,imported,elapsed,error_count,summary_json)
                 VALUES(?,?,?,?,?,?,?,?,?)
                 """,e.id,owner,e.at,trace,name,e.imported,e.elapsed,e.errors,payload);

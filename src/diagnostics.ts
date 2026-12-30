@@ -12,6 +12,7 @@ export interface Entry {
   at: number
   job: string
   number: number
+  automatic: boolean
   category: string
   model: string | null
 }

@@ -121,6 +121,7 @@ class JenkinsAccess {
     }
     private void replace(Connection next,String encoded) {
         tx.executeWithoutResult(status->{
+            db.update("DELETE FROM diagnostic_watch WHERE owner_id=?",owner);
             db.update("DELETE FROM jenkins_grant WHERE owner_id=?",owner);
             db.update("DELETE FROM jenkins_settings WHERE owner_id=?",owner);
             if(encoded!=null) {

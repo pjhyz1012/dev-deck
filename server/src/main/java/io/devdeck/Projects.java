@@ -70,6 +70,8 @@ class Projects {
                     WHERE id=? AND owner_id=? AND revision=?
                     """,p.name().trim(),p.gitlabId(),p.jobPath(),p.agentProject(),p.agentJob(),
                         id,user.getName(),p.revision()) != 1) throw new ResponseStatusException(CONFLICT);
+                if (!p.jobPath().equals(previous.jobPath()))
+                    db.update("DELETE FROM diagnostic_watch WHERE project_id=?",id);
                 if (!p.jobPath().equals(previous.jobPath()) || !p.agentJob().equals(previous.agentJob()) ||
                         !p.agentProject().equals(previous.agentProject()))
                     db.update("DELETE FROM diagnosis WHERE project_id=?",id);

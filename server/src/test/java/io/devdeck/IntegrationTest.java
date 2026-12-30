@@ -29,6 +29,8 @@ class IntegrationTest {
     @Autowired ObjectMapper json;
     static HttpServer stub;
     static final String LOG_ID = "11111111-1111-1111-1111-111111111111";
+    static volatile String watchBuilds;
+    static AtomicInteger failedReads=new AtomicInteger();
     static AtomicInteger modelCalls=new AtomicInteger();
     static AtomicInteger sentHooks=new AtomicInteger();
     static AtomicInteger launches=new AtomicInteger();
@@ -120,6 +122,19 @@ class IntegrationTest {
                     data="[{\"iid\":12,\"title\":\"MR\"}]";
             }
             if ("Basic dXNlcjp0b2tlbg==".equals(headers.getFirst("Authorization"))) {
+                if(path.equals("/job/watch/api/json"))data=watchBuilds;
+                if(path.startsWith("/job/watch/") && !path.equals("/job/watch/api/json")) {
+                    int n=Integer.parseInt(path.split("/")[3]);
+                    if(path.endsWith("/api/json"))
+                        data="{\"number\":"+n+",\"building\":false,\"result\":\""+(n==21?"UNSTABLE":"FAILURE")+"\"}";
+                    if(path.endsWith("/progressiveText")) {
+                        if(n==22)failedReads.incrementAndGet();
+                        else {
+                            exchange.getResponseHeaders().set("X-Text-Size","100");
+                            data="Main.java:["+n+",9] cannot find symbol";
+                        }
+                    }
+                }
                 if(path.equals("/job/regression/17/api/json"))
                     data="{\"number\":17,\"queueId\":123,\"building\":false,\"result\":\"FAILURE\"}";
                 if(path.equals("/job/regression/api/json"))
@@ -364,6 +379,127 @@ class IntegrationTest {
         mvc.perform(post(path).with(actor).with(csrf()).contentType("application/json").content(stale))
             .andExpect(status().isConflict());
         db.update("DELETE FROM deck_project WHERE id=?",project);
+    }
+
+    private static String builds(int... numbers) {
+        var rows=new java.util.ArrayList<String>();
+        for(int n:numbers) rows.add("{\"number\":"+Math.abs(n)+",\"building\":"+(n<0)+
+            ",\"result\":\""+(n==19 || n==21?"UNSTABLE":"FAILURE")+"\"}");
+        return "{\"builds\":["+String.join(",",rows)+"]}";
+    }
+
+    private String addWatcherProject() {
+        String id=java.util.UUID.randomUUID().toString();
+        db.update("INSERT INTO deck_project(id,owner_id,name,gitlab_id,job_path,agent_project,agent_job,revision) VALUES(?,?,?,?,?,?,?,1)",
+            id,"operator","automatic","","watch","","");
+        return id;
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void automaticDiagnosisKeepsRunningBuildsAndDoesNotReplayHistory(
+            @Autowired AutoDiagnostics auto,@Autowired Notifications inbox,@Autowired BuildDiagnostics diagnostics) throws Exception {
+        String project=addWatcherProject(),path="/api/diagnostics/automation";
+        java.security.Principal owner=()->"operator";
+        String revision=auto.settings(owner).connection();
+        int calls=modelCalls.get();
+        watchBuilds=builds(18,-17,16);
+        var request=new AutoDiagnostics.Update(project,1,revision,null,true,false);
+        var actor=user("operator");
+        String data=json.writeValueAsString(request);
+        mvc.perform(get(path).with(user("other"))).andExpect(status().isForbidden());
+        mvc.perform(put(path).with(actor).contentType("application/json").content(data)).andExpect(status().isForbidden());
+        mvc.perform(put(path).with(actor).with(csrf()).contentType("application/json").content(data))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.watches[0].unstable").value(false));
+        mvc.perform(put(path).with(actor).with(csrf()).contentType("application/json").content(data))
+            .andExpect(status().isConflict());
+        inbox.scan();
+        assertEquals(0,diagnostics.history(owner,0).size());
+        watchBuilds=builds(20,19,18,-17,16);
+        inbox.scan();
+        assertEquals(1,diagnostics.history(owner,0).size());
+        assertEquals(20,diagnostics.history(owner,0).getFirst().number());
+        String id=auto.settings(owner).watches().getFirst().id();
+        auto.configure(owner,new AutoDiagnostics.Update(project,1,revision,id,true,true));
+        watchBuilds=builds(21,20,19,18,17,16);
+        inbox.scan();
+        inbox.scan();
+        var history=diagnostics.history(owner,0);
+        assertEquals(3,history.size());
+        Assertions.assertTrue(history.stream().allMatch(BuildDiagnostics.Entry::automatic));
+        var notices=inbox.list(owner).items().stream().filter(n->n.kind().equals("diagnostic")).toList();
+        assertEquals(3,notices.size());
+        for(var notice:notices) {
+            Assertions.assertTrue(notice.unread());
+            Assertions.assertFalse(notice.detail().contains("Main.java"));
+            Assertions.assertTrue(history.stream().anyMatch(e->e.id().equals(notice.target())));
+        }
+        var last=history.stream().filter(e->e.number()==21).findFirst().orElseThrow();
+        var matches=diagnostics.similar(owner,last.id());
+        assertEquals(2,matches.size());
+        Assertions.assertTrue(matches.stream().allMatch(m->m.sameJob() && m.sameEvidence()));
+        mvc.perform(get("/api/diagnostics/"+last.id()+"/similar").with(user("other"))).andExpect(status().isNotFound());
+        assertEquals(calls,modelCalls.get());
+        diagnostics.delete(owner,last.id());
+        inbox.scan();
+        assertEquals(2,diagnostics.history(owner,0).size());
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void retriesStopAndDisabledProjectsDiscardInFlightResults(@Autowired AutoDiagnostics auto,
+            @Autowired Notifications inbox,@Autowired Projects projects,@Autowired Development development) throws Exception {
+        String project=addWatcherProject();
+        java.security.Principal owner=()->"operator";
+        String revision=auto.settings(owner).connection();
+        watchBuilds=builds(21);
+        var enabled=auto.configure(owner,new AutoDiagnostics.Update(project,1,revision,null,true,false));
+        watchBuilds=builds(22,21);
+        failedReads.set(0);
+        for(int i=0;i<4;i++)inbox.scan();
+        assertEquals(3,failedReads.get());
+        assertEquals(1,inbox.list(owner).items().stream().filter(n->n.title().equals("自动诊断失败")).count());
+        var scan=auto.begin();
+        watchBuilds=builds(23,22,21);
+        scan.observe(projects.get(owner,project),development.builds(owner,project));
+        String id=enabled.watches().getFirst().id();
+        auto.configure(owner,new AutoDiagnostics.Update(project,1,revision,id,false,false));
+        var batch=new AlertBatch(Map.of(),System.currentTimeMillis());
+        scan.commit(batch);
+        assertEquals(0,batch.fresh.size());
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM diagnostic_report WHERE job_path='watch'",Integer.class));
+        auto.configure(owner,new AutoDiagnostics.Update(project,1,revision,null,true,false));
+        projects.save(owner,new Projects.Project(project,"automatic","","new-job","","",1));
+        assertEquals(0,auto.settings(owner).watches().size());
+    }
+
+    @Test void signatureKeepsErrorCodesAndAssertionValues() {
+        java.util.function.Function<String,String> signature=text->BuildDiagnostics.signature(
+            new BuildDiagnostics.Analysis("FAILURE",0,0,null,false,List.of(new BuildDiagnostics.Evidence(1,text)),null));
+        assertEquals(signature.apply("File.ts:10:3 TS2322"),signature.apply("File.ts:21:4 TS2322"));
+        Assertions.assertNotEquals(signature.apply("TS2322"),signature.apply("TS2307"));
+        Assertions.assertNotEquals(signature.apply("expected 200 got 404"),signature.apply("expected 200 got 403"));
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void scanSharesBudgetAcrossBusyProjects(@Autowired AutoDiagnostics auto,@Autowired Projects projects,
+            @Autowired Notifications inbox,@Autowired BuildDiagnostics diagnostics) throws Exception {
+        java.security.Principal owner=()->"operator";
+        watchBuilds=builds(23);
+        String connection=auto.settings(owner).connection();
+        var a=addWatcherProject();
+        db.update("UPDATE deck_project SET name='first' WHERE id=?",a);
+        var b=addWatcherProject();
+        for(var id:List.of(a,b))auto.configure(owner,new AutoDiagnostics.Update(id,1,connection,null,true,false));
+        var all=projects.list(owner);
+        Assertions.assertNotEquals(auto.begin().scanOrder(all).getFirst().id(),auto.begin().scanOrder(all).getFirst().id());
+        watchBuilds=builds(27,26,25,24,23);
+        inbox.scan();
+        assertEquals(3,diagnostics.history(owner,0).size());
+        inbox.scan();
+        var notices=inbox.list(owner).items().stream().filter(n->n.kind().equals("diagnostic")).toList();
+        assertEquals(6,notices.size());
+        assertEquals(2,notices.stream().map(AlertBatch.Notice::project).distinct().count());
+        inbox.scan();
+        assertEquals(8,diagnostics.history(owner,0).size());
     }
 
     @Test void assistantOffByDefault(@Autowired Remote remote) {

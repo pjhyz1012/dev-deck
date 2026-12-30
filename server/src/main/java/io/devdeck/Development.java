@@ -121,8 +121,12 @@ class Development {
 
     @GetMapping("/projects/{id}/builds")
     List<Build> builds(Principal user,@PathVariable String id) {
-        var p=projects.get(user,id);
-        var result=remote.jenkins.get(job(p)+"/api/json?tree=builds%5Bnumber,result,building,timestamp,duration,url%5D%7B0,20%7D");
+        return builds(projects.get(user,id),remote.jenkins);
+    }
+
+    List<Build> builds(Projects.Project p,Remote.Endpoint endpoint) {
+        String id=p.id();
+        var result=endpoint.get(job(p)+"/api/json?tree=builds%5Bnumber,result,building,timestamp,duration,url%5D%7B0,20%7D");
         var tasks=new HashMap<Integer,Long>();
         db.query("SELECT build_no,task_id FROM diagnosis WHERE project_id=?",rs->{
             tasks.put(rs.getInt(1),rs.getLong(2));

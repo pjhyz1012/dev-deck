@@ -23,7 +23,7 @@ final class AlertBatch {
         this.now=now;
     }
 
-    private void add(String kind, String title, String detail, String project, String target) {
+    void add(String kind, String title, String detail, String project, String target) {
         fresh.add(new Notice(UUID.randomUUID().toString(),kind,title,detail,project,target,now,true,false));
     }
 

@@ -121,6 +121,7 @@ try {
   const savedWorkspaces = []
   const sent = []
   let enabled = true
+  let watches=[]
   let rejectNext = false
   await p.route('**/*', async (route) => {
     const req = route.request()
@@ -370,7 +371,18 @@ try {
     const report={entry,analysis:{result:'FAILURE',duration:82000,previous:{number:247,duration:126000,timestamp:+time-3600000},
       evidence:[{line:104,text:'AssertionFailedError: RouteConfigTest expected: <200> but was: <404>'}],
       guidance:{fix:'打开测试报告，定位第一个失败用例及实际值与期望值的差异。',verification:'先复测该用例，再验证完整测试集。',unknown:'根据首条匹配日志归类，需结合失败阶段验证，可能存在其他原因。'}}}
+    if(path==='diagnostics/automation'){
+      if(req.method()==='PUT'){
+        const input=req.postDataJSON()
+        watches=input.enabled?[{id:'w1',projectId:input.projectId,unstable:input.unstable,path:entry.job}]:[]
+      }
+      return route.fulfill({json:{connection:'v1',interval:120,watches}})
+    }
+    const past={...entry,id:'d2',number:240,automatic:true,at:+time-3600000}
     const data = {
+      'diagnostics/d1/similar':[{entry:past,sameJob:true,sameEvidence:true}],
+      'diagnostics/d2':{...report,entry:past},
+      'diagnostics/d2/similar':[],
       'assistant/settings':{url:'https://ai.intra/v1',model:'DevDeck Demo',enabled:true,online:true,hasKey:true,revision:'a1'},
       diagnostics:req.method()==='POST'?report:[entry],
       'diagnostics/d1':report,
@@ -407,7 +419,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-180-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-190-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -429,8 +441,20 @@ try {
   await btn('预览并复核').waitFor()
   await btn('本地诊断').click()
   await btn('预览并复核').waitFor()
+  await btn('自动诊断').click()
+  await p.getByLabel('触发条件').selectOption('all')
+  await checkWidths('diagnosis preferences')
+  await btn('保存自动诊断').click()
+  await p.getByRole('dialog').waitFor({state:'hidden'})
+  assert.equal(watches[0].unstable,true)
+  await p.getByText('esb/api-gateway #240',{exact:true}).click()
+  await btn('返回当前报告').click()
   await checkWidths('diagnostics')
   await shot('Diagnostics')
+  await btn('保存到知识库').click()
+  assert.match(await p.getByLabel('资料正文').inputValue(), /RouteConfigTest/)
+  await btn('取消').click()
+  await btn('AI 研发中心').click()
   await btn('代码审查').click()
   await btn('开始审查').click()
   await p.getByText('新 L14',{exact:true}).waitFor()
@@ -983,6 +1007,11 @@ try {
   await p.waitForTimeout(400)
   await shot('Tools')
   await checkWidths('tools')
+  alerts.unshift({id:'d2-message',kind:'diagnostic',title:'构建诊断已完成',detail:'API 网关 · #240',target:'d2',project:'p0',at:+time,unread:true,archived:false})
+  await btn('打开消息中心').click()
+  await p.getByText('构建诊断已完成',{exact:true}).click()
+  await p.getByText(/esb\/api-gateway #240 .*自动生成/).waitFor()
+  assert.equal(alerts[0].unread,false)
   assert.deepEqual(errors, [])
   console.log('Dashboard, drawer, build links and responsive layouts passed')
 } finally {

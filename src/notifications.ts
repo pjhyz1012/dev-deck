@@ -4,6 +4,7 @@ import type { Workspace } from './model'
 
 export const categories = {
   build: '构建',
+  diagnostic: '构建诊断',
   review: '代码审核',
   service: '服务健康',
   release: '发布计划',

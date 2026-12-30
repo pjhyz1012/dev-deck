@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   blankArticle,
   parseTags,
-  fromIncident,
+  fromIncident,fromDiagnostic,
   searchArticles,
   references,
   validLibrary,
@@ -72,4 +72,20 @@ test('Workspace validation is backward compatible and rejects duplicate, invalid
       Array.from({ length: 16 }, (_, i) => ({ ...a, id: String(i), body: 'x'.repeat(50000) })),
     ),
   )
+})
+
+test('Jenkins articles keep a stable identity, mask secrets and distinguish suggestions from solutions', () => {
+  const report={
+    entry:{id:'sample',job:'team/app',number:9,at:1720000000000,category:'依赖错误'},
+    analysis:{result:'FAILURE',partial:true,evidence:[{line:17,text:'ERROR password=private123'}],
+      guidance:{fix:'检查依赖版本',verification:'重新构建',unknown:'待核实'}},
+    answer:'模型建议 token=private456'
+  }
+  const article=fromDiagnostic(report)
+  assert.ok(validLibrary([article]))
+  assert.equal(article.id,fromDiagnostic(report).id)
+  assert.match(article.title,/team\/app #9/)
+  assert.match(article.body,/L17/)
+  assert.match(article.body,/待补充/)
+  assert.doesNotMatch(article.body,/private123|private456/)
 })

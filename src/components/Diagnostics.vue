@@ -7,6 +7,7 @@ import {
   History,
   Sparkles,
   Trash2,
+  BookPlus,
   ShieldCheck,
   RefreshCw,
   FileText,
@@ -17,9 +18,16 @@ import { preview, type Report, type Entry, type ModelSettings, type Source } fro
 import type { ReviewTarget } from '../reviews'
 import CodeReviews from './CodeReviews.vue'
 import ModelDialog from './ModelSettings.vue'
+import DiagnosticWatch from './DiagnosticWatch.vue'
+import SimilarFailures from './SimilarFailures.vue'
 import Modal from './Modal.vue'
-const props = defineProps<{ dev: Development; target?: Source; reviewTarget?: ReviewTarget }>()
-defineEmits<{ ask: [text: string]; projects: []; jenkins: [] }>()
+const props = defineProps<{
+  dev: Development
+  target?: Source
+  reportId?: string
+  reviewTarget?: ReviewTarget
+}>()
+defineEmits<{ capture: [report: Report]; ask: [text: string]; projects: []; jenkins: [] }>()
 const code = ref(!!props.reviewTarget)
 const visited = ref(code.value)
 function switchMode(next: boolean) {
@@ -139,7 +147,15 @@ onMounted(() => {
   } else
     void work('读取历史…', async () => {
       await list()
-      if (history.value[0]) await open(history.value[0].id)
+      if (props.reportId) {
+        try {
+          await open(props.reportId)
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404)
+            throw new Error('该诊断报告已删除，可从历史中选择其他报告。')
+          throw e
+        }
+      } else if (history.value[0]) await open(history.value[0].id)
     })
 })
 </script>
@@ -185,6 +201,11 @@ onMounted(() => {
             <h2 class="row"><Stethoscope /> Jenkins 构建诊断</h2>
             <small>默认在工作台内分析，确认后才会调用模型。</small>
           </div>
+          <DiagnosticWatch
+            :projects="projects"
+            :selected="dev.selected"
+            :ready="dev.connections.jenkins"
+          />
         </div>
         <div class="picker" v-if="dev.connections.jenkins && projects.length">
           <label
@@ -240,8 +261,11 @@ onMounted(() => {
             <div class="row wrap">
               <small class="grow"
                 >{{ entry.job }} #{{ entry.number }} · {{ statuses[analysis.result] }} ·
-                {{ shortDate(entry.at) }} 生成</small
+                {{ shortDate(entry.at) }} {{ entry.automatic ? '自动生成' : '生成' }}</small
               >
+              <button :disabled="!!busy" @click="$emit('capture', report)">
+                <BookPlus />保存到知识库
+              </button>
               <button class="icon" aria-label="删除报告" :disabled="!!busy" @click="remove">
                 <Trash2 />
               </button>
@@ -290,6 +314,11 @@ onMounted(() => {
               <small>{{ entry.model }} · 模型建议，请核实</small>
               <p>{{ report.answer }}</p>
             </div>
+            <SimilarFailures
+              v-if="analysis.evidence.length"
+              :id="entry.id"
+              @capture="$emit('capture', $event)"
+            />
           </template>
           <div v-else class="welcome">
             <FileText />
@@ -320,7 +349,8 @@ onMounted(() => {
           >
             <b>{{ item.job }} #{{ item.number }}</b>
             <span>{{ item.category }}</span><small
-              >{{ shortDate(item.at) }} · {{ item.model ? '已复核' : '本地诊断' }}</small
+              >{{ shortDate(item.at) }} · {{ item.automatic ? '自动诊断' : '本地诊断'
+              }}{{ item.model ? ' · 已复核' : '' }}</small
             >
           </button>
           <div class="row wrap" v-if="offset || history.length === 30">

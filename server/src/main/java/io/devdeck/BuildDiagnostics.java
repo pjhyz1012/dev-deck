@@ -36,7 +36,7 @@ class BuildDiagnostics {
     }
 
     record Source(String projectId,long revision,int number,String runId) {}
-    record Entry(String id,long at,String job,int number,String category,String model) {}
+    record Entry(String id,long at,String job,int number,String category,String model,boolean automatic) {}
     record Baseline(int number,long duration,long timestamp) {}
     record Evidence(int line,String text) {}
     record Analysis(String result,long duration,long timestamp,Baseline previous,boolean partial,
@@ -46,9 +46,21 @@ class BuildDiagnostics {
 
     @PostMapping
     Report diagnose(Principal actor,@RequestBody Source input) throws JsonProcessingException {
+        var connection=access.current();
+        var report=analyze(actor,input,connection,false);
+        store(actor.getName(),connection.settings().revision(),report);
+        return report;
+    }
+
+    void store(String owner,String connection,Report report) throws JsonProcessingException {
+        var e=report.entry;
+        db.update("INSERT INTO diagnostic_report(id,owner_id,created_at,job_path,build_no,category,report_json,automatic,connection_id) VALUES(?,?,?,?,?,?,?,?,?)",
+            e.id,owner,e.at,e.job,e.number,e.category,json.writeValueAsString(report.analysis),e.automatic,connection);
+    }
+
+    Report analyze(Principal actor,Source input,JenkinsAccess.Connection c,boolean automatic) {
         if(!slots.tryAcquire())throw new ResponseStatusException(TOO_MANY_REQUESTS);
         try {
-            var c=access.current();
             String path;
             int number=input.number;
             long queue=0;
@@ -105,10 +117,8 @@ class BuildDiagnostics {
             var advice=LogRules.advice(code,observation);
             var analysis=new Analysis(result,info.path("duration").asLong(),info.path("timestamp").asLong(),
                 previous(server,job,number),partial,evidence,advice);
-            var entry=new Entry(UUID.randomUUID().toString(),System.currentTimeMillis(),path,number,advice.hypothesis(),null);
+            var entry=new Entry(UUID.randomUUID().toString(),System.currentTimeMillis(),path,number,advice.hypothesis(),null,automatic);
             access.check(c.settings().revision());
-            db.update("INSERT INTO diagnostic_report(id,owner_id,created_at,job_path,build_no,category,report_json) VALUES(?,?,?,?,?,?,?)",
-                entry.id,actor.getName(),entry.at,path,number,entry.category,json.writeValueAsString(analysis));
             return new Report(entry,analysis,null);
         } finally {slots.release();}
     }
@@ -128,13 +138,13 @@ class BuildDiagnostics {
 
     private Entry entry(java.sql.ResultSet r,int index) throws java.sql.SQLException {
         return new Entry(r.getString("id"),r.getLong("created_at"),r.getString("job_path"),
-            r.getInt("build_no"),r.getString("category"),r.getString("model_name"));
+            r.getInt("build_no"),r.getString("category"),r.getString("model_name"),r.getBoolean("automatic"));
     }
 
     @GetMapping
     List<Entry> history(Principal actor,@RequestParam(defaultValue="0") int offset) {
         if(offset<0)throw new ResponseStatusException(BAD_REQUEST);
-        return db.query("SELECT id,created_at,job_path,build_no,category,model_name FROM diagnostic_report WHERE owner_id=? ORDER BY created_at DESC,id LIMIT 30 OFFSET ?",
+        return db.query("SELECT id,created_at,job_path,build_no,category,model_name,automatic FROM diagnostic_report WHERE owner_id=? ORDER BY created_at DESC,id LIMIT 30 OFFSET ?",
             this::entry,actor.getName(),offset);
     }
     @GetMapping("/{id}")
@@ -145,6 +155,47 @@ class BuildDiagnostics {
             } catch(JsonProcessingException ex) {throw new ResponseStatusException(INTERNAL_SERVER_ERROR);}
         },id,actor.getName()).stream().findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));
     }
+    record Similar(Entry entry,boolean sameJob,boolean sameEvidence) {}
+
+    // Only compare redacted evidence. Ignore volatile timestamps, build numbers and file positions.
+    static String signature(Analysis a) {
+        if(a.evidence().isEmpty())return "";
+        return a.evidence().getFirst().text().toLowerCase(Locale.ROOT)
+            .replaceAll("\\b[0-9a-f]{12,}\\b","~")
+            .replaceAll("\\b\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?\\b","~")
+            .replaceAll("(:\\[|\\(|#|\\bline )\\d+(?:,\\s*\\d+)?","$1~")
+            .replaceAll("(\\.\\w{1,10}:)\\d+(?::\\d+)?","$1~")
+            .replaceAll("\\s+"," ").strip();
+    }
+
+    @GetMapping("/{id}/similar")
+    List<Similar> similar(Principal actor,@PathVariable String id) {
+        var report=get(actor,id);
+        String signature=signature(report.analysis);
+        if(signature.isBlank())return List.of();
+        var origin=report.entry;
+        var matches=db.query("""
+            SELECT d.id,d.created_at,d.job_path,d.build_no,d.category,d.model_name,d.automatic,d.report_json
+            FROM diagnostic_report d JOIN diagnostic_report source_report
+            ON source_report.id=? AND source_report.owner_id=d.owner_id
+            WHERE d.owner_id=? AND d.category=? AND d.id<>? AND d.created_at<=?
+            AND (d.connection_id=source_report.connection_id OR d.connection_id IS NULL OR source_report.connection_id IS NULL)
+            ORDER BY d.created_at DESC,d.id LIMIT 120
+            """,(r,n)->{
+                var candidate=entry(r,n);
+                boolean sameJob=origin.job.equals(candidate.job);
+                try {
+                    String other=signature(json.readValue(r.getString("report_json"),Analysis.class));
+                    return new Similar(candidate,sameJob,signature.equals(other));
+                } catch(JsonProcessingException ex) {throw new ResponseStatusException(INTERNAL_SERVER_ERROR);}
+            },id,actor.getName(),origin.category,id,origin.at);
+        Set<String> seen=new HashSet<>();
+        return matches.stream().filter(m->m.sameJob || m.sameEvidence)
+            .filter(m->!m.sameJob || m.entry.number!=origin.number)
+            .sorted(Comparator.comparingInt((Similar m)->(m.sameEvidence?2:0)+(m.sameJob?1:0)).reversed())
+            .filter(m->seen.add(m.entry.job+"#"+m.entry.number)).limit(5).toList();
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(NO_CONTENT)
     void delete(Principal actor,@PathVariable String id) {

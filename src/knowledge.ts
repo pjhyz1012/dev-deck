@@ -1,3 +1,4 @@
+import type { Report as DiagnosticReport } from './diagnostics'
 import type { Incident } from './logs.ts'
 import { mask } from './assistant.ts'
 
@@ -26,6 +27,37 @@ export type Article = {
 }
 export function blankArticle(id: string, language: Language = 'markdown'): Article {
   return { id, title: '', language, body: '', tags: [], favorite: false, updated: Date.now() }
+}
+export function fromDiagnostic(report: DiagnosticReport): Article {
+  const { entry, analysis, answer } = report
+  const { guidance, previous, evidence } = analysis
+  const job = entry.job + ' #' + entry.number
+  return {
+    ...blankArticle('diagnostic-' + entry.id),
+    title: mask(entry.category + ' · ' + job).slice(0, 120),
+    tags: ['Jenkins', '故障排查'],
+    body: mask(
+      [
+        '## 构建信息',
+        job + ' · ' + analysis.result + ' · ' + new Date(entry.at).toLocaleString('zh-CN') + ' 生成',
+        previous ? '上次成功构建 #' + previous.number : '',
+        '## 日志证据',
+        analysis.partial ? '仅分析了部分日志。' : '',
+        evidence.map((x) => '    L' + x.line + ' ' + x.text).join('\n') || '未提取到明确证据。',
+        '## 排查建议',
+        guidance.unknown,
+        guidance.fix,
+        '## 验证步骤',
+        guidance.verification,
+        answer ? '## AI 建议（待核实）' : '',
+        answer || '',
+        '## 实际原因与解决方案',
+        '待补充',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    ).slice(0, 50000),
+  }
 }
 export function fromIncident(id: string, item: Incident): Article {
   return {

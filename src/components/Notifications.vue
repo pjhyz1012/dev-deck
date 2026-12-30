@@ -9,6 +9,7 @@ import {
   Rocket,
   SquareCheckBig,
   Hammer,
+  Stethoscope,
   RefreshCw,
   Archive,
   ArchiveRestore,
@@ -24,6 +25,7 @@ const emit = defineEmits<{ open: [notice: Notice] }>()
 const icons = {
   report: FileText,
   build: Hammer,
+  diagnostic: Stethoscope,
   review: GitMerge,
   service: Server,
   release: Rocket,

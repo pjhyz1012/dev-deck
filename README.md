@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.8.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v1.9.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -298,6 +298,16 @@ API_WRITE_BASES=https://test.example.internal/orders
 4. 历史按账号保存，支持翻页查看和删除。MySQL 保留任务路径、构建信息、筛选后的证据、建议和最近一次模型复核结果，不保存完整控制台或复核草稿。删除项目不会删除独立报告，请按需要在「诊断历史」中选中并删除。
 5. 可选「预览并复核」。核对模型地址并编辑材料，确认后才发送编辑后的资料和固定诊断提示。常见凭据、私钥等会尝试屏蔽，不能保证识别所有内部信息，请人工检查。调用失败时保留本地报告及上次成功结果。不会执行建议或自动重建。
 
+### 自动诊断、相似故障和知识库（v1.9）
+
+1. 在「AI 研发中心 → 构建诊断 → 自动诊断」选择已绑定 Jenkins 的项目。默认关闭，可选择「构建失败」或「构建失败或不稳定」。每个项目单独设置，只需有权限读取该任务和构建日志。开启时会读取当前状态，跳过已结束的构建，继续跟踪运行中的构建。更改 Jenkins 连接或任务路径后请重新开启。
+2. 自动诊断与「消息中心」共用检查周期，默认每 120 秒一次。若 `NOTIFY_INTERVAL_SECONDS=0`，仅「立即检查」会触发扫描。每个项目检查最近 20 次构建，每轮全站最多分析 3 次，超出部分在后续扫描继续处理。若两轮之间构建太多，移出窗口的记录可能漏检，可输入构建号手动补查。日志读取失败会在后续检查中重试，累计 3 次失败后提醒手动处理。
+3. 「消息中心 → 构建诊断」可打开生成的报告。原有构建状态提醒独立保留。诊断失败时可从「构建」分类回到项目手动检查。已配置的群机器人只发送固定事件名称和数量。自动分析不调用模型、不触发重新构建。关闭或删除项目后保留已生成的历史，删除报告不会重新触发同一次诊断。
+4. 有日志证据时，会在同一账号此前最多 120 份同类报告中，按首条错误的日志特征、任务路径匹配，最多显示 5 个不同构建。已知连接不一致时排除，旧版本无连接标识的历史仍参与。相似记录只作为排查参考，请核对实际原因。
+5. 「保存到知识库」会带入构建信息、已筛选的日志证据、排查和验证建议，以及已有的 AI 复核结果。请核对敏感内容，补充实际解决方案再点「保存资料」。再次操作同一报告会打开已有条目，保留手动修改。知识条目保存在个人工作台中，删除报告不会同时删除知识条目。
+
+升级前备份数据库。Flyway V12 新建 `diagnostic_watch` 并扩展 `diagnostic_report`，账号需要 CREATE、ALTER、INDEX 和 REFERENCES 权限。原外部 MySQL 连接及端口配置无需调整。
+
 ## AI 助手（服务端版，可选）
 
 默认关闭。在「AI 研发中心 → 模型设置」填入公司允许的 Chat Completions 兼容服务前缀、模型名称和密钥，或明确勾选无需密钥。测试连接只发送固定的测试消息。保存后立即对工作助手和诊断复核生效。在线地址限独立内网主机或部署时指定的完整前缀。换地址需重新输入密钥，建议用 HTTPS。密钥加密保存在数据库，沿用 `OPS_MASTER_KEY`，未设置时使用工作台登录密码。变更密钥或密码前请确认可重新录入凭证。
@@ -337,7 +347,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.8.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.9.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -403,7 +413,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.8.0
+docker save -o devdeck.tar devdeck:1.9.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

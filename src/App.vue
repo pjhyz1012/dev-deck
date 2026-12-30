@@ -89,7 +89,8 @@ import Assistant from './components/Assistant.vue'
 import { newSession, mask } from './assistant'
 import { debugSession } from './request'
 import type { Incident, IncidentTarget } from './logs'
-import { fromIncident, type Article } from './knowledge'
+import type { Report as DiagnosticReport } from './diagnostics'
+import { fromDiagnostic, fromIncident, type Article } from './knowledge'
 import ReleaseCenter from './components/ReleaseCenter.vue'
 import LogCenter from './components/LogCenter.vue'
 import ApiCenter from './components/ApiCenter.vue'
@@ -109,6 +110,7 @@ async function logout() {
 }
 const JenkinsCenter = defineAsyncComponent(() => import('./components/JenkinsCenter.vue'))
 const Diagnostics = defineAsyncComponent(() => import('./components/Diagnostics.vue'))
+const diagnosticId = ref('')
 const reviewTarget = ref<ReviewTarget>()
 function openReview(input: ReviewTarget) {
   go('diagnostics')
@@ -134,6 +136,11 @@ const sshActive = ref(false)
 const Operations = defineAsyncComponent(() => import('./components/Operations.vue'))
 const Knowledge = defineAsyncComponent(() => import('./components/Knowledge.vue'))
 const seed = ref<Article>()
+function captureDiagnostic(report: DiagnosticReport) {
+  const article = fromDiagnostic(report)
+  seed.value = d.value.knowledge?.find((a) => a.id === article.id) ?? article
+  go('knowledge')
+}
 function capture(item: Incident) {
   seed.value = fromIncident(uid(), item)
   go('knowledge')
@@ -318,6 +325,12 @@ const inbox = useInbox(d, now)
 const taskPage = ref<InstanceType<typeof TaskList>>()
 const reportTarget = ref('')
 async function openNotice(n: Notice) {
+  if (n.kind === 'diagnostic') {
+    if (dev.list.some((p) => p.id === n.project) && dev.selected !== n.project) dev.choose(n.project)
+    go('diagnostics')
+    diagnosticId.value = n.target
+    return
+  }
   if (n.kind === 'report') {
     reportTarget.value = n.target
     go('reports')
@@ -432,6 +445,7 @@ function go(key: Page) {
   )
     return
   reviewTarget.value = undefined
+  diagnosticId.value = ''
   diagnosticTarget.value = undefined
   jenkinsTarget.value = ''
   if (key !== 'reports') reportTarget.value = ''
@@ -707,6 +721,8 @@ async function applyBackup() {
           v-if="serverMode && page === 'diagnostics'"
           :dev="dev"
           :target="diagnosticTarget"
+          :report-id="diagnosticId"
+          @capture="captureDiagnostic"
           :review-target="reviewTarget"
           @ask="askInsight('change', $event)"
           @projects="go('projects')"

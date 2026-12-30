@@ -150,6 +150,17 @@ try {
     ]})
     if(path==='ops/redis')return route.fulfill({json:{type:'string',ttl:30,size:9,value:'demo-only',limited:false}})
     if(path==='projects/p0/debug/api1/check')return route.fulfill({json:{status:200,elapsed:87,bytes:32}})
+    if(path.startsWith('traces')){
+      const source={id:'t1',revision:'rev',projectId:'p0',environment:'TEST',services:['esb-gateway','order-service'],url:'https://oap.intra/graphql',hasToken:true}
+      if(path==='traces/sources')return route.fulfill({json:[source]})
+      const entry={id:'report1',traceId:'tr-1024',at:+time,name:'企业服务总线 · API 网关 · TEST',imported:false,elapsed:942,errors:2}
+      const spans=[
+        {no:1,service:'esb-gateway',operation:'POST /v1/orders',type:'Entry',layer:'Http',offset:0,duration:942,error:true,parents:[]},
+        {no:2,service:'esb-gateway',operation:'POST /orders',type:'Exit',layer:'Http',offset:66,duration:823,error:false,parents:[1]},
+        {no:3,service:'order-service',operation:'POST /orders',type:'Entry',layer:'Http',offset:86,duration:787,error:true,parents:[2]},
+        {no:4,service:'order-service',operation:'OrderMapper/find',type:'Exit',layer:'Database',offset:192,duration:602,error:false,parents:[3]}]
+      return route.fulfill({json:path==='traces'?[entry]:{entry,summary:{start:+time-942,elapsed:942,errors:2,services:2,warnings:[],spans}}})
+    }
     if (path.startsWith('reviews')) {
       const entry={id:'review1',kind:'merges',project:'企业服务总线 · API 网关',ref:'!124',sha:'3be74e392bda'+'a'.repeat(28),title:'优化网关路由的缓存更新',author:'Demo',pipeline:'success',files:2,findings:2,checks:2,at:+time}
       const paths=['gateway/src/main/java/com/demo/OrderController.java','db/migrations/V2__order.sql']
@@ -419,7 +430,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-190-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-200-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -453,6 +464,25 @@ try {
   await shot('Diagnostics')
   await btn('保存到知识库').click()
   assert.match(await p.getByLabel('资料正文').inputValue(), /RouteConfigTest/)
+  await btn('取消').click()
+  await btn('AI 研发中心').click()
+  await btn('链路诊断').click()
+  await btn('查看节点 3').waitFor()
+  await checkWidths('traces')
+  await shot('Traces')
+  await btn('编辑连接').click()
+  await checkWidths('trace connection')
+  await btn('关闭').click()
+  await btn('查看节点 3').click()
+  await p.getByLabel('仅异常').check()
+  assert.equal(await p.locator('.span-row').count(),2)
+  await btn('上游 #2').click()
+  await btn('下游 #3').waitFor()
+  await btn('AI 分析').click()
+  assert.doesNotMatch(await p.getByLabel('参考资料',{exact:true}).inputValue(),/tr-1024|esb-gateway|order-service/)
+  await btn('关闭').click()
+  await btn('保存到知识库').click()
+  assert.match(await p.getByLabel('资料正文').inputValue(),/order-service/)
   await btn('取消').click()
   await btn('AI 研发中心').click()
   await btn('代码审查').click()
@@ -1012,6 +1042,13 @@ try {
   await p.getByText('构建诊断已完成',{exact:true}).click()
   await p.getByText(/esb\/api-gateway #240 .*自动生成/).waitFor()
   assert.equal(alerts[0].unread,false)
+  await btn('日志中心').click()
+  await btn('查询日志').click()
+  await btn('SkyWalking 诊断').click()
+  await btn('查询链路').waitFor()
+  assert.equal(await field('Trace ID').inputValue(),'tr-1024')
+  await btn('查询链路').click()
+  await btn('查看节点 1').waitFor()
   assert.deepEqual(errors, [])
   console.log('Dashboard, drawer, build links and responsive layouts passed')
 } finally {

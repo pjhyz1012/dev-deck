@@ -25,6 +25,54 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class IntegrationTest {
+    @Test @org.springframework.transaction.annotation.Transactional
+    void importIsScopedBoundedAndDoesNotStoreRawEvidence() throws Exception {
+        String url="/api/traces";
+        var actor=user("operator");
+        String data="""
+            {"data":{"queryTrace":{"spans":[{"traceId":"abc.2","serviceCode":"gateway","spanId":0,
+              "segmentId":"seg","parentSpanId":-1,"startTime":100,"endTime":175,"isError":true,
+              "endpointName":"GET:/test?key=private","logs":[{"message":"private"}]}]}}}
+            """;
+        mvc.perform(post(url+"/import").with(actor).contentType("application/json").content(data)).andExpect(status().isForbidden());
+        mvc.perform(post(url+"/import").with(actor).with(csrf()).contentType("application/json").content("[]"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(url+"/import").with(actor).with(csrf()).contentType("application/json").content(" ".repeat(1048577)))
+            .andExpect(status().isPayloadTooLarge());
+        var result=mvc.perform(post(url+"/import").with(actor).with(csrf()).contentType("application/json").content(data))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.summary.elapsed").value(75))
+            .andExpect(jsonPath("$.entry.imported").value(true)).andReturn();
+        String id=json.readTree(result.getResponse().getContentAsByteArray()).at("/entry/id").asText();
+        Assertions.assertFalse(db.queryForObject("SELECT summary_json FROM trace_report WHERE id=?",String.class,id).contains("private"));
+        mvc.perform(get(url+"/"+id).with(user("other"))).andExpect(status().isForbidden());
+        mvc.perform(get(url).with(actor)).andExpect(jsonPath("$[0].traceId").value("abc.2"));
+        mvc.perform(get(url+"/"+id).with(actor)).andExpect(jsonPath("$.summary.errors").value(1));
+        mvc.perform(delete(url+"/"+id).with(actor).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(url+"/"+id).with(actor)).andExpect(status().isNotFound());
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void traceSourcesProtectTokensAndCheckRevisions() throws Exception {
+        String id=addWatcherProject(),url="/api/traces/sources";
+        var actor=user("operator");
+        String input="""
+            {"projectId":"%s","environment":"TEST","url":"http://192.0.2.1/graphql","services":["gateway"],"token":"fixture-token"}
+            """.formatted(id);
+        mvc.perform(put(url).with(actor).with(csrf()).contentType("application/json").content(input))
+            .andExpect(status().isUnprocessableEntity());
+        input=input.replace("192.0.2.1","10.202.203.204");
+        var res=mvc.perform(put(url).with(actor).with(csrf()).contentType("application/json").content(input))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.hasToken").value(true)).andReturn();
+        var saved=json.readTree(res.getResponse().getContentAsByteArray());
+        Assertions.assertFalse(saved.toString().contains("fixture-token"));
+        Assertions.assertFalse(db.queryForObject("SELECT encrypted_token FROM trace_source WHERE project_id=?",String.class,id).contains("fixture-token"));
+        mvc.perform(put(url).with(actor).with(csrf()).contentType("application/json").content(saved.toString().replace("10.202.203.204","10.202.203.205")))
+            .andExpect(status().is4xxClientError());
+        mvc.perform(put(url).with(actor).with(csrf()).contentType("application/json").content(saved.toString())).andExpect(status().isOk());
+        mvc.perform(put(url).with(actor).with(csrf()).contentType("application/json").content(saved.toString())).andExpect(status().isConflict());
+        mvc.perform(get(url).with(user("other"))).andExpect(status().isForbidden());
+    }
+
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     static HttpServer stub;

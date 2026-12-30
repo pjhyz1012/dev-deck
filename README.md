@@ -1,6 +1,6 @@
 # DevDeck
 
-面向内网的个人 IT 工作台。v1.9.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
+面向内网的个人 IT 工作台。v2.0.0 提供两种独立的部署方式，运行时不依赖外部 CDN。
 
 | 部署方式 | 功能与存储 | 启动文件 |
 | --- | --- | --- |
@@ -308,6 +308,24 @@ API_WRITE_BASES=https://test.example.internal/orders
 
 升级前备份数据库。Flyway V12 新建 `diagnostic_watch` 并扩展 `diagnostic_report`，账号需要 CREATE、ALTER、INDEX 和 REFERENCES 权限。原外部 MySQL 连接及端口配置无需调整。
 
+### SkyWalking 链路诊断（服务端版 v2.0）
+
+打开「AI 研发中心 → 链路诊断」。无需另外部署 DevAgent 或 MCP，也不要求配置模型。先用[示例 JSON](docs/skywalking-trace.json)体验，选择「导入链路」后上传文件或粘贴内容。示例中两个服务共有四个节点，可见时间范围为 942 ms。选中数据库调用后可沿上游回到网关。
+
+**在线查询**
+
+1. 在「开发中心」建立项目。在「链路诊断 → 添加连接」选择项目，填写环境名、工作台服务器能访问的内网 GraphQL 完整地址（如 `https://oap.intra/graphql`）和允许显示的 SkyWalking 服务名称。每个项目、环境对应一个连接。每行填写一个准确的 `serviceCode`，最多 32 个，区分大小写。只填写网关服务时，下游服务内的节点会被过滤。环境名用于标记连接，不会额外过滤同一 OAP 内的环境，请使用对应环境的接口、凭据和服务名。
+2. 填写只读 Bearer 令牌或勾选「无需认证」。建议使用 HTTPS。连接地址只允许独立内网主机，不接受本机、回环、公网、查询参数或片段。令牌沿用工作台的加密存储，修改接口地址需重新输入。测试连接使用固定示例 ID 检查 GraphQL 接口，不验证指定服务是否有数据。
+3. 保存后输入 Trace ID，点击「查询链路」。也可在「日志中心」的日志详情点击「SkyWalking 诊断」。工作台带入 ID，并尝试匹配同一项目下的 DEV、TEST、UAT 或 PROD 连接，等你确认后才会查询。原「查看链路」仍只整理当前日志里的事件。
+4. 选择节点检查操作、耗时、异常标记和上下游。排查建议优先标记可见的下游异常及耗时最长的出口调用。不同服务的时钟可能有偏差，重叠的节点耗时不可相加。异常标记和耗时占比仅供排查，不能据此确认实际根因。
+
+**数据范围与保存**
+
+- 在线只发固定的 GraphQL 查询，以变量传入 Trace ID，要求 OAP 支持 [queryTrace 和对应字段](server/src/main/java/io/devdeck/SkyWalking.java)。上游响应最大 8 MiB。导入支持单条链路的 `data.queryTrace.spans` 或 `spans`，最大 1 MiB，时间戳单位为毫秒。导入内容会发到 DevDeck 后端，导入前请清除敏感信息。文件独立于在线连接，不套用连接的服务列表。
+- 每次成功诊断保留一份个人历史报告。最多保存按开始时间排序的 160 个有效节点。原始日志、标签、实例名、分段 ID、请求查询参数和完整响应不入库。服务名、Trace ID、部分操作路径、时间和调用关系会保留。路径中常见数字标识会替换成占位符，无法保证覆盖所有敏感数据。
+- 「AI 分析」生成可编辑草稿，最多引用 24 个节点，以编号替代服务名称，不附加 Trace ID、连接和绝对时间。操作路径可能仍含业务信息，请预览核对后再确认发送。「保存到知识库」保留排查证据和实际解决方案的填写位置。删除项目或连接不会删除历史报告，删除报告不会删除已保存的知识条目。
+- 升级前备份数据库。Flyway V13 创建 `trace_source` 和 `trace_report`，需要 CREATE、INDEX 和 REFERENCES 权限。原有端口、数据库配置和密钥可沿用。
+
 ## AI 助手（服务端版，可选）
 
 默认关闭。在「AI 研发中心 → 模型设置」填入公司允许的 Chat Completions 兼容服务前缀、模型名称和密钥，或明确勾选无需密钥。测试连接只发送固定的测试消息。保存后立即对工作助手和诊断复核生效。在线地址限独立内网主机或部署时指定的完整前缀。换地址需重新输入密钥，建议用 HTTPS。密钥加密保存在数据库，沿用 `OPS_MASTER_KEY`，未设置时使用工作台登录密码。变更密钥或密码前请确认可重新录入凭证。
@@ -347,7 +365,7 @@ export DB_USER=devdeck
 java -jar devdeck.jar --server.address=127.0.0.1 --server.port=8080
 ```
 
-服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:1.9.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
+服务健康检查为 `GET /api/health`。如需离线导入 Docker，可在同架构构建机执行 `docker compose -f compose.server.yaml build` 并拉取 `mysql:8.4`，用 `docker save -o devdeck-server.tar devdeck-server:2.0.0 mysql:8.4` 打包。在内网机器执行 `docker load -i devdeck-server.tar`，准备好配置后运行 `docker compose -f compose.server.yaml up -d --no-build --wait`。
 
 ## 首次使用
 
@@ -413,7 +431,7 @@ docker compose up -d --build
 
 ```sh
 docker compose build
-docker save -o devdeck.tar devdeck:1.9.0
+docker save -o devdeck.tar devdeck:2.0.0
 ```
 
 将镜像文件与 `compose.yaml` 拷贝到内网服务器，执行：

@@ -7,6 +7,20 @@ createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(data))
   }
+  if (path === '/graphql' && req.method === 'POST') {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const { query, variables } = JSON.parse(body)
+    if (req.headers.authorization !== 'Bearer oap-test' || req.headers.cookie ||
+        !query.includes('queryTrace(traceId: $traceId)') || /tags|logs|mutation/.test(query)) return json({}, 403)
+    const traceId = variables.traceId
+    if (traceId === 'devdeck-probe-00000000') return json({data:{queryTrace:null}})
+    if (traceId !== 'devdeck.trace.1') return json({errors:[{message:'sensitive failure'}]})
+    const base = {traceId,segmentId:'seg',parentSpanId:-1,spanId:0,startTime:1700000000000,endTime:1700000000500,
+      serviceCode:'gateway',type:'Entry',layer:'Http',isError:true,endpointName:'POST:/api/orders/123?token=private-demo'}
+    return json({data:{queryTrace:{spans:[base,{...base,spanId:1,parentSpanId:0,type:'Exit',
+      startTime:1700000000005,endTime:1700000000350,endpointName:'POST:/hidden',serviceCode:'excluded-service'}]}}})
+  }
   if (path==='/whoAmI/api/json') return json({authenticated:req.headers.authorization==='Basic '+Buffer.from('fixture:fixture').toString('base64')})
   if (path==='/api/json') return json({jobs:[
     {name:'team',_class:'com.cloudbees.hudson.plugins.folder.Folder'},

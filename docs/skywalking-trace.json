@@ -1,0 +1,67 @@
+{
+  "data": {
+    "queryTrace": {
+      "spans": [
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "gateway",
+          "spanId": 0,
+          "parentSpanId": -1,
+          "serviceCode": "demo-gateway",
+          "startTime": 1798603200000,
+          "endTime": 1798603200942,
+          "endpointName": "POST:/api/orders/12345",
+          "type": "Entry",
+          "layer": "Http",
+          "isError": true
+        },
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "gateway",
+          "spanId": 1,
+          "parentSpanId": 0,
+          "serviceCode": "demo-gateway",
+          "startTime": 1798603200066,
+          "endTime": 1798603200889,
+          "endpointName": "POST:/orders",
+          "type": "Exit",
+          "layer": "Http",
+          "isError": false
+        },
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "orders",
+          "spanId": 0,
+          "parentSpanId": -1,
+          "serviceCode": "demo-orders",
+          "startTime": 1798603200086,
+          "endTime": 1798603200873,
+          "endpointName": "POST:/orders",
+          "type": "Entry",
+          "layer": "Http",
+          "isError": true,
+          "refs": [
+            {
+              "traceId": "devdeck-sample.1",
+              "parentSegmentId": "gateway",
+              "parentSpanId": 1
+            }
+          ]
+        },
+        {
+          "traceId": "devdeck-sample.1",
+          "segmentId": "orders",
+          "spanId": 1,
+          "parentSpanId": 0,
+          "serviceCode": "demo-orders",
+          "startTime": 1798603200192,
+          "endTime": 1798603200794,
+          "endpointName": "OrderMapper/find",
+          "type": "Exit",
+          "layer": "Database",
+          "isError": true
+        }
+      ]
+    }
+  }
+}

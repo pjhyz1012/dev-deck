@@ -38,7 +38,7 @@ export async function api<T = void>(
       'X-CSRF-TOKEN': session.token,
       ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
     },
-    body: form ? body : JSON.stringify(body),
+    body: form || body instanceof Blob ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   }).catch((e) => {
     if (e?.name === 'TimeoutError') throw new ApiError(504, errors[504])

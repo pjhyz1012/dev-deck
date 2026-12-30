@@ -4,6 +4,7 @@ import {
   Settings2,
   Stethoscope,
   GitPullRequest,
+  Route,
   History,
   Sparkles,
   Trash2,
@@ -16,6 +17,8 @@ import { api, ApiError } from '../api'
 import { duration, shortDate, statuses, type Development } from '../development'
 import { preview, type Report, type Entry, type ModelSettings, type Source } from '../diagnostics'
 import type { ReviewTarget } from '../reviews'
+import TraceCenter from './TraceCenter.vue'
+import type { TraceTarget, TraceReport } from '../traces'
 import CodeReviews from './CodeReviews.vue'
 import ModelDialog from './ModelSettings.vue'
 import DiagnosticWatch from './DiagnosticWatch.vue'
@@ -25,12 +28,23 @@ const props = defineProps<{
   dev: Development
   target?: Source
   reportId?: string
+  traceTarget?: TraceTarget
   reviewTarget?: ReviewTarget
 }>()
-defineEmits<{ capture: [report: Report]; ask: [text: string]; projects: []; jenkins: [] }>()
+defineEmits<{
+  captureTrace: [report: TraceReport]
+  askTrace: [text: string]
+  capture: [report: Report]
+  ask: [text: string]
+  projects: []
+  jenkins: []
+}>()
+const trace = ref(!!props.traceTarget)
+const traceVisited = ref(trace.value)
 const code = ref(!!props.reviewTarget)
 const visited = ref(code.value)
 function switchMode(next: boolean) {
+  trace.value = false
   code.value = next
   if (next) visited.value = true
 }
@@ -158,17 +172,29 @@ onMounted(() => {
       } else if (history.value[0]) await open(history.value[0].id)
     })
 })
+function openTraces() {
+  code.value = false
+  traceVisited.value = true
+  trace.value = true
+}
 </script>
 <template>
   <section class="stack research">
     <div class="panel research-nav">
       <div class="row wrap">
         <div class="tabs">
-          <button :class="{ selected: !code }" :aria-pressed="!code" @click="switchMode(false)">
+          <button
+            :class="{ selected: !code && !trace }"
+            :aria-pressed="!code && !trace"
+            @click="switchMode(false)"
+          >
             <Stethoscope />构建诊断
           </button>
           <button :class="{ selected: code }" :aria-pressed="code" @click="switchMode(true)">
             <GitPullRequest />代码审查
+          </button>
+          <button :class="{ selected: trace }" :aria-pressed="trace" @click="openTraces">
+            <Route />链路诊断
           </button>
         </div>
         <i />
@@ -186,6 +212,15 @@ onMounted(() => {
       </div>
       <p class="red" v-if="modelError">{{ modelError }}</p>
     </div>
+    <TraceCenter
+      v-if="traceVisited"
+      v-show="trace"
+      :dev="dev"
+      :target="traceTarget"
+      @ask="$emit('askTrace', $event)"
+      @capture="$emit('captureTrace', $event)"
+      @projects="$emit('projects')"
+    />
     <CodeReviews
       v-if="visited"
       v-show="code"
@@ -194,7 +229,7 @@ onMounted(() => {
       @ask="$emit('ask', $event)"
       @projects="$emit('projects')"
     />
-    <div v-show="!code" class="stack">
+    <div v-show="!code && !trace" class="stack">
       <div class="panel">
         <div class="row wrap">
           <div class="grow">
@@ -392,6 +427,17 @@ onMounted(() => {
 }
 .research-nav .tabs button {
   gap: 7px;
+}
+@media (max-width: 460px) {
+  .research-nav .tabs button svg {
+    display: none;
+  }
+  .research-nav .tabs button {
+    padding: 0 3px;
+  }
+  .research-nav.panel {
+    padding: 8px;
+  }
 }
 @media (max-width: 520px) {
   .research-nav .tabs button {

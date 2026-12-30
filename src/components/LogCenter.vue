@@ -35,6 +35,7 @@ import IncidentBook from './IncidentBook.vue'
 const props = defineProps<{ dev: Development; workspace: Workspace }>()
 const emit = defineEmits<{
   capture: [item: Incident]
+  investigate: [id: string, stage: string]
   trace: [id: string, stage: string]
   analyze: [text: string, target: IncidentTarget]
   message: [text: string]
@@ -428,6 +429,13 @@ function choose(row: LogEntry) {
                 </button>
                 <button v-if="serverMode" class="plain" @click="emit('trace', current.trace, stage)">
                   SkyWalking 诊断
+                </button>
+                <button
+                  v-if="serverMode"
+                  class="plain"
+                  @click="emit('investigate', current.trace, stage)"
+                >
+                  智能排查
                 </button>
               </div>
               <div class="cause" v-if="failure.root">

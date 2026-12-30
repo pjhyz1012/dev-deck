@@ -111,6 +111,11 @@ async function logout() {
 }
 const JenkinsCenter = defineAsyncComponent(() => import('./components/JenkinsCenter.vue'))
 const Diagnostics = defineAsyncComponent(() => import('./components/Diagnostics.vue'))
+const investigationTarget = ref<TraceTarget>()
+function openInvestigation(traceId: string, stage: string) {
+  go('diagnostics')
+  investigationTarget.value = { traceId, stage, project: dev.selected }
+}
 const traceTarget = ref<TraceTarget>()
 function openTrace(traceId: string, stage: string) {
   go('diagnostics')
@@ -142,6 +147,14 @@ const sshActive = ref(false)
 const Operations = defineAsyncComponent(() => import('./components/Operations.vue'))
 const Knowledge = defineAsyncComponent(() => import('./components/Knowledge.vue'))
 const seed = ref<Article>()
+function captureInvestigation(text: string) {
+  const article = blankArticle(uid())
+  article.title = ('综合排查 · ' + (text.split('\n\n')[1] || '').split(' · Loki')[0]).slice(0, 120)
+  article.tags = ['故障排查', '综合报告']
+  article.body = text
+  seed.value = article
+  go('knowledge')
+}
 function captureTrace(report: TraceReport) {
   const { entry } = report
   const article = blankArticle('trace-' + entry.id)
@@ -471,6 +484,7 @@ function go(key: Page) {
   )
     return
   reviewTarget.value = undefined
+  investigationTarget.value = undefined
   traceTarget.value = undefined
   diagnosticId.value = ''
   diagnosticTarget.value = undefined
@@ -750,6 +764,10 @@ async function applyBackup() {
           :target="diagnosticTarget"
           :report-id="diagnosticId"
           :trace-target="traceTarget"
+          :workspace="d"
+          :investigation-target="investigationTarget"
+          @capture-investigation="captureInvestigation"
+          @ask-investigation="askInsight('fault', $event)"
           @capture-trace="captureTrace"
           @ask-trace="askInsight('trace', $event)"
           @capture="captureDiagnostic"
@@ -774,6 +792,7 @@ async function applyBackup() {
           @setup="go('environments')"
         />
         <LogCenter
+          @investigate="openInvestigation"
           @trace="openTrace"
           @capture="capture"
           ref="logCenter"

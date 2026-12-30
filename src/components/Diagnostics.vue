@@ -3,6 +3,7 @@ import { computed, ref, onMounted, watch } from 'vue'
 import {
   Settings2,
   LayoutList,
+  FileSearch,
   Stethoscope,
   GitPullRequest,
   Route,
@@ -18,6 +19,8 @@ import { api, ApiError } from '../api'
 import { duration, shortDate, statuses, type Development } from '../development'
 import { preview, type Report, type Entry, type ModelSettings, type Source } from '../diagnostics'
 import type { ReviewTarget } from '../reviews'
+import type { Workspace } from '../model'
+import Investigation from './Investigation.vue'
 import DiagnosticCenter from './DiagnosticCenter.vue'
 import TraceCenter from './TraceCenter.vue'
 import type { TraceTarget, TraceReport } from '../traces'
@@ -27,6 +30,8 @@ import DiagnosticWatch from './DiagnosticWatch.vue'
 import SimilarFailures from './SimilarFailures.vue'
 import Modal from './Modal.vue'
 const props = defineProps<{
+  workspace: Workspace
+  investigationTarget?: TraceTarget
   dev: Development
   target?: Source
   reportId?: string
@@ -34,6 +39,8 @@ const props = defineProps<{
   reviewTarget?: ReviewTarget
 }>()
 defineEmits<{
+  captureInvestigation: [text: string]
+  askInvestigation: [text: string]
   captureTrace: [report: TraceReport]
   askTrace: [text: string]
   capture: [report: Report]
@@ -41,7 +48,21 @@ defineEmits<{
   projects: []
   jenkins: []
 }>()
-const center = ref(false)
+type Mode = 'build' | 'review' | 'trace' | 'center' | 'investigation'
+const mode = ref<Mode>(
+  props.investigationTarget
+    ? 'investigation'
+    : props.traceTarget
+      ? 'trace'
+      : props.reviewTarget
+        ? 'review'
+        : 'build',
+)
+const visited = ref(new Set<Mode>([mode.value]))
+function show(next: Mode) {
+  visited.value.add(next)
+  mode.value = next
+}
 const reviewView = ref<InstanceType<typeof CodeReviews>>()
 const traceView = ref<InstanceType<typeof TraceCenter>>()
 const initialTrace = ref('')
@@ -51,32 +72,18 @@ function goReport(origin: string, id: string) {
   if (origin === 'trace') {
     if (traceView.value) traceView.value.open(id)
     else initialTrace.value = id
-    openTraces()
+    show('trace')
   } else if (origin === 'review') {
     if (reviewView.value) reviewView.value.read(id)
     else initialReview.value = id
-    switchMode(true)
+    show('review')
   } else {
-    switchMode(false)
+    show('build')
     void work('读取报告…', async () => {
       report.value = undefined
       await open(id)
     })
   }
-}
-function openCenter() {
-  code.value = trace.value = false
-  center.value = true
-}
-const trace = ref(!!props.traceTarget)
-const traceVisited = ref(trace.value)
-const code = ref(!!props.reviewTarget)
-const visited = ref(code.value)
-function switchMode(next: boolean) {
-  center.value = false
-  trace.value = false
-  code.value = next
-  if (next) visited.value = true
 }
 const history = ref<Entry[]>([]),
   offset = ref(0),
@@ -202,12 +209,6 @@ onMounted(() => {
       } else if (history.value[0]) await open(history.value[0].id)
     })
 })
-function openTraces() {
-  center.value = false
-  code.value = false
-  traceVisited.value = true
-  trace.value = true
-}
 </script>
 <template>
   <section class="stack research">
@@ -215,20 +216,39 @@ function openTraces() {
       <div class="row wrap">
         <div class="tabs">
           <button
-            :class="{ selected: !code && !trace && !center }"
-            :aria-pressed="!code && !trace && !center"
-            @click="switchMode(false)"
+            :class="{ selected: mode === 'build' }"
+            :aria-pressed="mode === 'build'"
+            @click="show('build')"
           >
             <Stethoscope />构建诊断
           </button>
-          <button :class="{ selected: code }" :aria-pressed="code" @click="switchMode(true)">
+          <button
+            :class="{ selected: mode === 'review' }"
+            :aria-pressed="mode === 'review'"
+            @click="show('review')"
+          >
             <GitPullRequest />代码审查
           </button>
-          <button :class="{ selected: trace }" :aria-pressed="trace" @click="openTraces">
+          <button
+            :class="{ selected: mode === 'trace' }"
+            :aria-pressed="mode === 'trace'"
+            @click="show('trace')"
+          >
             <Route />链路诊断
           </button>
-          <button :class="{ selected: center }" :aria-pressed="center" @click="openCenter">
+          <button
+            :class="{ selected: mode === 'center' }"
+            :aria-pressed="mode === 'center'"
+            @click="show('center')"
+          >
             <LayoutList />诊断中心
+          </button>
+          <button
+            :class="{ selected: mode === 'investigation' }"
+            :aria-pressed="mode === 'investigation'"
+            @click="show('investigation')"
+          >
+            <FileSearch />智能排查
           </button>
         </div>
         <i />
@@ -246,16 +266,28 @@ function openTraces() {
       </div>
       <p class="red" v-if="modelError">{{ modelError }}</p>
     </div>
+    <Investigation
+      v-if="visited.has('investigation')"
+      :active="mode === 'investigation'"
+      :target="investigationTarget"
+      :dev="dev"
+      :workspace="workspace"
+      :pending="!!(busy || reviewView?.busy || traceView?.busy)"
+      @open="goReport"
+      @capture="$emit('captureInvestigation', $event)"
+      @ask="$emit('askInvestigation', $event)"
+      @projects="$emit('projects')"
+    />
     <DiagnosticCenter
-      :active="center"
+      :active="mode === 'center'"
       :pending="!!(busy || reviewView?.busy || traceView?.busy)"
       @open="goReport"
     />
     <TraceCenter
       ref="traceView"
       :initial-id="initialTrace"
-      v-if="traceVisited"
-      v-show="trace"
+      v-if="visited.has('trace')"
+      v-show="mode === 'trace'"
       :dev="dev"
       :target="traceTarget"
       @ask="$emit('askTrace', $event)"
@@ -265,14 +297,14 @@ function openTraces() {
     <CodeReviews
       ref="reviewView"
       :initial-id="initialReview"
-      v-if="visited"
-      v-show="code"
+      v-if="visited.has('review')"
+      v-show="mode === 'review'"
       :dev="dev"
       :target="reviewTarget"
       @ask="$emit('ask', $event)"
       @projects="$emit('projects')"
     />
-    <div v-show="!code && !trace && !center" class="stack">
+    <div v-show="mode === 'build'" class="stack">
       <div class="panel">
         <div class="row wrap">
           <div class="grow">
@@ -482,11 +514,14 @@ function openTraces() {
     padding: 8px;
   }
 }
-@container (max-width: 570px) {
+@container (max-width: 690px) {
   .research-nav .tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     flex: 1;
+  }
+  .research-nav .tabs button:last-child {
+    grid-column: 1/-1;
   }
   .research-nav .models span,
   .research-nav i {

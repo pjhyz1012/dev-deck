@@ -378,6 +378,18 @@ try {
     assert.equal(await label('Bearer 令牌').inputValue(),'')
     await btn('关闭').click()
   }
+  if (process.env.SIMULATED_UPSTREAM === 'true') {
+    await btn('智能排查').click()
+    await label('排查 Trace ID').fill('devdeck.trace.1')
+    await btn('开始排查').click()
+    const report=page.locator('.investigation')
+    await report.getByRole('heading',{name:'综合排查报告'}).waitFor()
+    const text=await report.innerText()
+    assert.match(text,/SocketTimeoutException/)
+    assert.match(text,/新增 · fixture.sql/)
+    assert.doesNotMatch(text,/excluded-service|private-demo|private-log|node-a|oap-test/)
+    await btn('链路诊断').click()
+  }
   await btn('导入链路').click()
   await label('链路 JSON').fill(JSON.stringify({spans:[{traceId:'sample-import',spanId:0,parentSpanId:-1,
     segmentId:'seg',serviceCode:'imported',endpointName:'GET:/imported',startTime:100,endTime:200,isError:false}]}))
@@ -405,6 +417,12 @@ try {
   await label('验证结果').fill('回归通过')
   await btn('保存案例').click()
   await btn('编辑案例').waitFor()
+  await btn('智能排查').click()
+  await btn('故障描述').click()
+  await label('排查故障描述').fill('迁移脚本风险核对')
+  await btn('开始排查').click()
+  await page.locator('.investigation').getByText(/处理 改为兼容旧版的增量变更/).waitFor()
+  await btn('诊断中心').click()
   await btn('故障案例库').click()
   await page.getByText('回归通过',{exact:true}).waitFor()
   await btn('打开原报告').click()

@@ -405,6 +405,10 @@ try {
         title:'路由配置更新后集成测试返回 404',cause:'测试夹具引用了旧路径',solution:'同步更新路由和测试请求路径。',verification:'网关集成测试通过。',revision:'rev',savedAt:+time-300000}}
       const items=[row,{...row,origin:'trace',id:'report1',headline:'API 网关 · tr-1024',detail:'942 ms · 2 个异常节点',tags:['超时']},
         {...row,origin:'review',id:'review1',headline:'企业服务总线 · API 网关 !124',detail:'2 个文件 · 2 条发现',tags:['接口映射有变动']},saved]
+      if (path==='center/search' && req.postDataJSON().cases) {
+        const items=req.postDataJSON().keyword==='超时'?[{...saved,notes:{...saved.notes,title:'订单回调超时',cause:'连接池排队',solution:'调整并发上限并优化慢查询',verification:'压测通过'}}]:[]
+        return route.fulfill({json:{items}})
+      }
       if (path==='center/search') return route.fulfill({json:{page:1,stats:{total:4,build:2,trace:1,review:1,cases:1,attention:4},items}})
       return route.fulfill({json:path==='center/build/d1/similar'?[{item:saved,reasons:row.tags}]:[]})
     }
@@ -449,7 +453,7 @@ try {
     if (viewport.width > 900 && height > viewport.height)
       await p.setViewportSize({ ...viewport, height })
     await p.screenshot({
-      path: process.env.SCREEN_DIR + '/DevDeck-220-' + key + '.png',
+      path: process.env.SCREEN_DIR + '/DevDeck-230-' + key + '.png',
       animations: 'disabled',
       fullPage: true,
       caret: 'hide',
@@ -1097,6 +1101,37 @@ try {
   assert.equal(await field('Trace ID').inputValue(),'tr-1024')
   await btn('查询链路').click()
   await btn('查看节点 1').waitFor()
+  await btn('日志中心').click()
+  await btn('查询日志').click()
+  await btn('智能排查').click()
+  assert.equal(await field('排查 Trace ID').inputValue(),'tr-1024')
+  await btn('开始排查').click()
+  const investigation = p.locator('.investigation')
+  await investigation.getByRole('heading',{name:'综合排查报告'}).waitFor()
+  assert.equal(logCalls.at(-1).keyword,'tr-1024')
+  assert.match(await investigation.innerText(),/Loki · 匹配 2 条/)
+  assert.doesNotMatch(await investigation.innerText(),/demo-private|tr-10245/)
+  await checkWidths('investigation')
+  await shot('Investigation')
+  await p.setViewportSize({width:390,height:844})
+  await shot('InvestigationMobile')
+  await p.setViewportSize({width:1440,height:960})
+  const download=p.waitForEvent('download')
+  await btn('导出 Markdown').click()
+  assert.match((await download).suggestedFilename(),/DevDeck-investigation-\d+\.md/)
+  await btn('查看链路报告').click()
+  await p.getByRole('heading',{name:'tr-1024'}).waitFor()
+  await btn('智能排查').click()
+  await btn('故障描述').click()
+  await field('排查故障描述').fill('订单回调超时')
+  await btn('开始排查').click()
+  await investigation.getByRole('heading',{name:'综合排查报告'}).waitFor()
+  assert.equal(logCalls.at(-1).keyword,'')
+  assert.match(await investigation.innerText(),/tr-1024/)
+  await btn('存入知识库').click()
+  assert.match(await field('资料正文').inputValue(),/SQLTimeoutException/)
+  assert.doesNotMatch(await field('资料正文').inputValue(),/demo-private/)
+  await btn('取消').click()
   assert.deepEqual(errors, [])
   console.log('Dashboard, drawer, build links and responsive layouts passed')
 } finally {
